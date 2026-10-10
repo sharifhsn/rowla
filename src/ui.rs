@@ -130,7 +130,7 @@ struct State {
     hover_benchmark: Option<qa::HoverBenchmark>,
     hover_close: Option<hover_close::Service>,
     performance: qa::Performance,
-    config: Config,
+    config: Rc<Config>,
     // Redraws retain this owned snapshot. Worker updates replace it.
     snapshot: Rc<Snapshot>,
     pending_focus: Option<active_feedback::PendingFocus>,
@@ -182,6 +182,9 @@ struct State {
     last_catalog: Instant,
 }
 impl State {
+    fn config_mut(&mut self) -> &mut Config {
+        Rc::make_mut(&mut self.config)
+    }
     fn save_config(&mut self) {
         if self.gui_smoke.is_none()
             && let Err(error) = self.config.save()
@@ -207,37 +210,25 @@ impl State {
         }
         let app = NSApplication::sharedApplication(MainThreadMarker::new().expect("UI thread"));
         if app.isActive() {
-            match &command {
-                Command::Activate(id, false) => {
-                    if let Some(window) = self.snapshot.windows.iter().find(|w| w.id == *id)
-                        && let Some(target) =
-                            NSRunningApplication::runningApplicationWithProcessIdentifier(
-                                window.pid,
-                            )
-                    {
-                        app.yieldActivationToApplication(&target);
-                    }
-                }
-                Command::SelectTab(token) => {
-                    if let Some(window) = self
-                        .snapshot
-                        .windows
-                        .iter()
-                        .find(|w| w.tabs.iter().any(|t| t.id == *token))
-                        && let Some(target) =
-                            NSRunningApplication::runningApplicationWithProcessIdentifier(
-                                window.pid,
-                            )
-                    {
-                        app.yieldActivationToApplication(&target);
-                    }
-                }
+            let window = match &command {
+                Command::Activate(id, false) => self.snapshot.windows.iter().find(|w| w.id == *id),
+                Command::SelectTab(token) => self
+                    .snapshot
+                    .windows
+                    .iter()
+                    .find(|w| w.tabs.iter().any(|t| t.id == *token)),
                 Command::Launch(bundle, _) => {
                     app.yieldActivationToApplicationWithBundleIdentifier(&NSString::from_str(
                         bundle,
                     ));
+                    None
                 }
-                _ => {}
+                _ => None,
+            };
+            if let Some(target) = window
+                .and_then(|w| NSRunningApplication::runningApplicationWithProcessIdentifier(w.pid))
+            {
+                app.yieldActivationToApplication(&target);
             }
         }
         if let Err(error) = self.tx.try_send(command) {
@@ -349,7 +340,7 @@ define_class!(
 
         #[unsafe(method(applicationShouldHandleReopen:hasVisibleWindows:))]
         fn reopen(&self, _app: &NSApplication, _visible: bool) -> bool {
-            show_preferences(&self.ivars().state, 0);
+            build_preferences(&self.ivars().state, 0);
             true
         }
 
@@ -388,7 +379,7 @@ define_class!(
 
         #[unsafe(method(statusAction:))]
         fn status_action(&self, _sender: &AnyObject) {
-            show_preferences(&self.ivars().state, 0);
+            build_preferences(&self.ivars().state, 0);
         }
 
         #[unsafe(method(startSearch:))]
@@ -1000,7 +991,7 @@ define_class!(
         fn changed(&self, sender: &NSControl) {
             if let Some(state) = self.ivars().state.upgrade() {
                 let mut state = state.borrow_mut();
-                number_setting(&mut state.config, &self.ivars().key, sender.doubleValue());
+                number_setting(state.config_mut(), &self.ivars().key, sender.doubleValue());
                 state.save_config();
                 state.dirty = true;
             }
@@ -1307,7 +1298,7 @@ fn tick_inner(state: &Shared) {
         update_hover(state);
     }
     prefetch_preview(state);
-    update_start_search(state);
+    search_start(state);
     if gui_smoke_tick(state) {
         return;
     }
@@ -1373,62 +1364,6 @@ fn gui_smoke_tick(state: &Shared) -> bool {
         menu.panel.close();
     }
     false
-}
-// Only these preferences cross native callbacks during a bar redraw. Unknown
-// settings, application history and picker settings stay in their owning Config.
-struct BarSettings {
-    pins: Vec<crate::config::Pin>,
-    blacklist: Vec<String>,
-    hidden_displays: Vec<u32>,
-    theme: String,
-    show_tabs: bool,
-    compact_related_windows: bool,
-    show_hidden: bool,
-    discord_hidden: bool,
-    all_displays: bool,
-    group_by_app: bool,
-    main_only: bool,
-    show_sort: bool,
-    show_start: bool,
-    show_titles: bool,
-    center: bool,
-    indicate_minimized: bool,
-    indicate_hidden: bool,
-    show_all_spaces: bool,
-    resize_overlap: bool,
-    scale: f64,
-    font_size: f64,
-    transparency: f64,
-    max_width: f64,
-}
-impl From<&Config> for BarSettings {
-    fn from(c: &Config) -> Self {
-        Self {
-            pins: c.pins.clone(),
-            blacklist: c.blacklist.clone(),
-            hidden_displays: c.hidden_displays.clone(),
-            theme: c.theme.clone(),
-            show_tabs: c.show_tabs,
-            compact_related_windows: c.compact_related_windows,
-            show_hidden: c.show_hidden,
-            discord_hidden: c.discord_hidden,
-            all_displays: c.all_displays,
-            group_by_app: c.group_by_app,
-            main_only: c.main_only,
-            show_sort: c.show_sort,
-            show_start: c.show_start,
-            show_titles: c.show_titles,
-            center: c.center,
-            indicate_minimized: c.indicate_minimized,
-            indicate_hidden: c.indicate_hidden,
-            show_all_spaces: c.show_all_spaces,
-            resize_overlap: c.resize_overlap,
-            scale: c.scale,
-            font_size: c.font_size,
-            transparency: c.transparency,
-            max_width: c.max_width,
-        }
-    }
 }
 fn render(state: &Shared) {
     let render_started = Instant::now();
@@ -1503,7 +1438,7 @@ fn render_with_frames(state: &Shared, frames: Vec<(u32, NSRect)>, render_started
     let (c, snapshot, positions, focused_id) = {
         let s = state.borrow();
         (
-            BarSettings::from(&s.config),
+            s.config.clone(),
             s.snapshot.clone(),
             s.order
                 .iter()
@@ -2029,7 +1964,7 @@ fn dispatch(state: &Shared, a: Action) {
             if state.borrow_mut().updater.check() {
                 state.borrow_mut().error = "Checking for updates with Sparkle…".into();
             }
-            show_preferences(state, 7);
+            build_preferences(state, 7);
         }
         Action::ClosePreview => {
             if let Some(id) = preview_id {
@@ -2102,7 +2037,7 @@ fn dispatch(state: &Shared, a: Action) {
         Action::Pin(b, a) => {
             state.borrow().command(Command::Launch(b.clone(), a));
             let mut s = state.borrow_mut();
-            s.config.remember(&b);
+            s.config_mut().remember(&b);
             s.save_config();
             if let Some(m) = s.start.take() {
                 m.panel.close();
@@ -2115,10 +2050,10 @@ fn dispatch(state: &Shared, a: Action) {
                     "launchOrActivateApp".into(),
                 ));
             } else {
-                show_start(state, d);
+                build_start(state, d);
             }
         }
-        Action::Preferences(p) => show_preferences(state, p),
+        Action::Preferences(p) => build_preferences(state, p),
         Action::Minimize(id) => {
             state.borrow().command(Command::Minimize(id));
         }
@@ -2137,7 +2072,7 @@ fn dispatch(state: &Shared, a: Action) {
         Action::Keep(b) => {
             let mut s = state.borrow_mut();
             if !s.config.pins.iter().any(|p| p.bundle == b) && s.config.pins.len() < 64 {
-                s.config.pins.push(Pin {
+                s.config_mut().pins.push(Pin {
                     bundle: b,
                     action: "launchOrActivateApp".into(),
                 });
@@ -2147,14 +2082,14 @@ fn dispatch(state: &Shared, a: Action) {
         }
         Action::Unpin(b) => {
             let mut s = state.borrow_mut();
-            s.config.pins.retain(|p| p.bundle != b);
+            s.config_mut().pins.retain(|p| p.bundle != b);
             s.save_config();
             s.dirty = true;
         }
         Action::Blacklist(b) => {
             let mut s = state.borrow_mut();
             if !s.config.blacklist.contains(&b) {
-                s.config.blacklist.push(b);
+                s.config_mut().blacklist.push(b);
             }
             s.save_config();
             s.dirty = true;
@@ -2167,20 +2102,20 @@ fn dispatch(state: &Shared, a: Action) {
             }
             drop(s);
             if picker {
-                show_preferences(state, 4);
+                build_preferences(state, 4);
             }
         }
         Action::RemoveBlacklist(b) => {
             let mut s = state.borrow_mut();
-            s.config.blacklist.retain(|p| p != &b);
+            s.config_mut().blacklist.retain(|p| p != &b);
             s.save_config();
             s.dirty = true;
             drop(s);
-            show_preferences(state, 4);
+            build_preferences(state, 4);
         }
         Action::PinBehavior(b, a) => {
             let mut s = state.borrow_mut();
-            if let Some(p) = s.config.pins.iter_mut().find(|p| p.bundle == b) {
+            if let Some(p) = s.config_mut().pins.iter_mut().find(|p| p.bundle == b) {
                 p.action = a;
             }
             s.save_config();
@@ -2191,7 +2126,7 @@ fn dispatch(state: &Shared, a: Action) {
                 s.hidden_now.insert(d);
             } else {
                 if !s.config.hidden_displays.contains(&d) {
-                    s.config.hidden_displays.push(d);
+                    s.config_mut().hidden_displays.push(d);
                 }
                 s.save_config();
             }
@@ -2200,21 +2135,21 @@ fn dispatch(state: &Shared, a: Action) {
         Action::ShowBars => {
             let mut s = state.borrow_mut();
             s.hidden_now.clear();
-            s.config.hidden_displays.clear();
+            s.config_mut().hidden_displays.clear();
             s.save_config();
             s.dirty = true;
         }
         Action::HideBars => {
             let mut s = state.borrow_mut();
-            s.config.hidden_displays = screens().iter().map(|(id, _)| *id).collect();
+            s.config_mut().hidden_displays = screens().iter().map(|(id, _)| *id).collect();
             // Keep a restoration control even if the user previously hid the icon.
-            s.config.show_menubar = true;
+            s.config_mut().show_menubar = true;
             s.save_config();
             s.dirty = true;
         }
         Action::Toggle(k) => {
             let mut s = state.borrow_mut();
-            if let Some(v) = bool_setting(&mut s.config, &k) {
+            if let Some(v) = bool_setting(s.config_mut(), &k) {
                 *v = !*v;
             }
             if k == "fully_hide_dock" {
@@ -2230,33 +2165,33 @@ fn dispatch(state: &Shared, a: Action) {
             let page = s.preferences.as_ref().map(|p| p.page);
             drop(s);
             if let Some(p) = page {
-                show_preferences(state, p);
+                build_preferences(state, p);
             }
         }
         Action::Cycle(k) => {
             let mut s = state.borrow_mut();
             if k == "theme" {
-                s.config.theme = match s.config.theme.as_str() {
+                s.config_mut().theme = match s.config.theme.as_str() {
                     "auto" => "light",
                     "light" => "dark",
                     _ => "auto",
                 }
                 .into();
             } else if k == "start_action" {
-                s.config.start_action = if s.config.start_action == "menu" {
+                s.config_mut().start_action = if s.config.start_action == "menu" {
                     "spotlight"
                 } else {
                     "menu"
                 }
                 .into();
             } else if k == "capture_mode" {
-                s.config.capture_mode = match s.config.capture_mode {
+                s.config_mut().capture_mode = match s.config.capture_mode {
                     crate::config::CaptureMode::Stream => crate::config::CaptureMode::Snapshot,
                     crate::config::CaptureMode::Snapshot => crate::config::CaptureMode::Stream,
                 };
                 crate::capture::cancel_pending();
             } else if k == "update_policy" {
-                s.config.update_policy = match s.config.update_policy.as_str() {
+                s.config_mut().update_policy = match s.config.update_policy.as_str() {
                     "manual" => "check",
                     "check" => "automatic",
                     _ => "manual",
@@ -2268,7 +2203,7 @@ fn dispatch(state: &Shared, a: Action) {
             let page = s.preferences.as_ref().map(|p| p.page);
             drop(s);
             if let Some(p) = page {
-                show_preferences(state, p);
+                build_preferences(state, p);
             }
         }
         Action::Accessibility => {
@@ -2285,18 +2220,17 @@ fn dispatch(state: &Shared, a: Action) {
         }
         Action::Reset => {
             let mut s = state.borrow_mut();
-            let login = s.config.start_at_login;
-            let policy = s.config.update_policy.clone();
-            let crash = s.config.local_crash_reports;
-            s.config = Config::default();
-            s.config.start_at_login = login;
-            s.config.update_policy = policy;
-            s.config.local_crash_reports = crash;
+            s.config = Rc::new(Config {
+                start_at_login: s.config.start_at_login,
+                update_policy: s.config.update_policy.clone(),
+                local_crash_reports: s.config.local_crash_reports,
+                ..Config::default()
+            });
             let _ = s.tx.try_send(Command::Dock(s.config.fully_hide_dock));
             s.save_config();
             s.dirty = true;
             drop(s);
-            show_preferences(state, 0);
+            build_preferences(state, 0);
         }
         Action::Diagnostics => write_diagnostics(state),
         Action::Help => {
@@ -2486,8 +2420,8 @@ fn reorder(state: &Shared, a: &Action, x: f64, window: isize) -> bool {
                 s.config.pins.iter().position(|p| &p.bundle == from),
                 s.config.pins.iter().position(|p| p.bundle == to),
             ) {
-                let p = s.config.pins.remove(a);
-                s.config.pins.insert(b, p);
+                let p = s.config_mut().pins.remove(a);
+                s.config_mut().pins.insert(b, p);
                 s.save_config();
                 s.dirty = true;
                 return true;
@@ -2963,9 +2897,6 @@ fn number_setting(c: &mut Config, k: &str, v: f64) {
     };
     c.normalize();
 }
-fn show_preferences(state: &Shared, page: usize) {
-    build_preferences(state, page);
-}
 fn refresh_permission_labels(state: &Shared) {
     let s = state.borrow();
     let Some(preferences) = s
@@ -3003,12 +2934,6 @@ fn refresh_permission_labels(state: &Shared) {
         button.setTitle(&title);
         button.setAccessibilityLabel(Some(&title));
     }
-}
-fn show_start(state: &Shared, display: u32) {
-    build_start(state, display);
-}
-fn update_start_search(state: &Shared) {
-    search_start(state);
 }
 fn write_diagnostics(state: &Shared) {
     let s = state.borrow();
@@ -3114,7 +3039,7 @@ fn build_preferences(state: &Shared, page: usize) {
     }
     let (body, panel, mut c) = {
         let mut s = state.borrow_mut();
-        let c = s.config.clone();
+        let c = s.config.as_ref().clone();
         let p = s.preferences.as_mut().unwrap();
         p.page = page;
         p.targets.clear();
@@ -3851,7 +3776,7 @@ fn run_mode(
             total,
             last: Instant::now(),
         }),
-        config,
+        config: Rc::new(config),
         snapshot: Rc::default(),
         pending_focus: None,
         pending_tab: None,

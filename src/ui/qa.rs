@@ -52,16 +52,16 @@ pub(super) fn run(state: &Shared, count: usize) -> bool {
     eprintln!("Native UI check: fixture handlers");
     {
         let mut s = state.borrow_mut();
-        s.config.pins.clear();
-        s.config.blacklist.clear();
-        s.config.show_start = true;
-        s.config.show_titles = true;
-        s.config.show_badges = true;
-        s.config.all_displays = true;
-        s.config.hidden_displays.clear();
-        s.config.main_only = false;
-        s.config.center = false;
-        s.config.resize_overlap = false;
+        s.config_mut().pins.clear();
+        s.config_mut().blacklist.clear();
+        s.config_mut().show_start = true;
+        s.config_mut().show_titles = true;
+        s.config_mut().show_badges = true;
+        s.config_mut().all_displays = true;
+        s.config_mut().hidden_displays.clear();
+        s.config_mut().main_only = false;
+        s.config_mut().center = false;
+        s.config_mut().resize_overlap = false;
         Rc::make_mut(&mut s.snapshot).trusted = true;
         Rc::make_mut(&mut s.snapshot)
             .badges
@@ -334,14 +334,14 @@ fn check_native_tab_order(state: &Shared) -> serde_json::Value {
     for reset in [false, true] {
         {
             let mut s = state.borrow_mut();
-            s.config.compact_related_windows = true;
-            s.config.show_tabs = true;
-            s.config.main_only = false;
-            s.config.all_displays = true;
-            s.config.blacklist.clear();
-            s.config.hidden_displays.clear();
+            s.config_mut().compact_related_windows = true;
+            s.config_mut().show_tabs = true;
+            s.config_mut().main_only = false;
+            s.config_mut().all_displays = true;
+            s.config_mut().blacklist.clear();
+            s.config_mut().hidden_displays.clear();
             s.hidden_now.clear();
-            s.config.reset_space_order = reset;
+            s.config_mut().reset_space_order = reset;
             s.snapshot = Rc::new(snapshot(10));
             s.order = vec![3, 10, 1];
             s.known_spaces = HashMap::from([(3, true), (10, true), (1, true)]);
@@ -478,16 +478,16 @@ fn check_chrome_profiles(state: &Shared) -> serde_json::Value {
     };
     {
         let mut s = state.borrow_mut();
-        s.config.chrome_profile_badges = true;
-        s.config.compact_related_windows = false;
-        s.config.show_titles = true;
-        s.config.scale = 100.0;
-        s.config.max_width = 235.0;
-        s.config.main_only = false;
-        s.config.blacklist.clear();
-        s.config.hidden_displays.clear();
+        s.config_mut().chrome_profile_badges = true;
+        s.config_mut().compact_related_windows = false;
+        s.config_mut().show_titles = true;
+        s.config_mut().scale = 100.0;
+        s.config_mut().max_width = 235.0;
+        s.config_mut().main_only = false;
+        s.config_mut().blacklist.clear();
+        s.config_mut().hidden_displays.clear();
         s.hidden_now.clear();
-        s.config.show_tabs = true;
+        s.config_mut().show_tabs = true;
         s.profile_badges.install(vec![Catalog {
             browser: Browser::Stable,
             profiles: vec![
@@ -580,13 +580,13 @@ fn check_chrome_profiles(state: &Shared) -> serde_json::Value {
     let close_target =
         hover_close::tile_at(&state.borrow().bars[0], panel.convertPointToScreen(point)) == Some(1);
     let screenshot = render_fixture_view(&root, "chrome-profile-badges.png");
-    state.borrow_mut().config.show_titles = false;
-    state.borrow_mut().config.scale = 60.0;
+    state.borrow_mut().config_mut().show_titles = false;
+    state.borrow_mut().config_mut().scale = 60.0;
     render(state);
     let scaled_height = state.borrow().bars[0].panel.frame().size.height;
     // AppKit rounds window frames to display pixels at fractional scales.
     let narrow = buttons()[..4].iter().all(|b| bounds_ok(b)) && (scaled_height - 19.2).abs() < 1.0;
-    state.borrow_mut().config.chrome_profile_badges = false;
+    state.borrow_mut().config_mut().chrome_profile_badges = false;
     render(state);
     let disabled = buttons().iter().all(|b| image(b).is_none());
     {
@@ -614,16 +614,16 @@ fn check_related_windows(state: &Shared) -> serde_json::Value {
     };
     {
         let mut s = state.borrow_mut();
-        s.config.compact_related_windows = true;
-        s.config.blacklist.clear();
-        s.config.hidden_displays.clear();
-        s.config.main_only = false;
+        s.config_mut().compact_related_windows = true;
+        s.config_mut().blacklist.clear();
+        s.config_mut().hidden_displays.clear();
+        s.config_mut().main_only = false;
         s.hidden_now.clear();
-        s.config.show_tabs = true;
-        s.config.show_titles = true;
-        s.config.max_width = 200.0;
-        s.config.all_displays = true;
-        s.config.scale = 100.0;
+        s.config_mut().show_tabs = true;
+        s.config_mut().show_titles = true;
+        s.config_mut().max_width = 200.0;
+        s.config_mut().all_displays = true;
+        s.config_mut().scale = 100.0;
         s.pending_focus = None;
         Rc::make_mut(&mut s.snapshot).windows = (1..=9)
             .map(|id| Window {
@@ -729,9 +729,9 @@ fn check_related_windows(state: &Shared) -> serde_json::Value {
     let screenshot = render_fixture_view(&root, "related-bubbles.png");
     {
         let mut s = state.borrow_mut();
-        s.config.scale = 60.0;
-        s.config.max_width = 60.0;
-        s.config.show_titles = false;
+        s.config_mut().scale = 60.0;
+        s.config_mut().max_width = 60.0;
+        s.config_mut().show_titles = false;
     }
     render(state);
     let narrow = {
@@ -743,9 +743,9 @@ fn check_related_windows(state: &Shared) -> serde_json::Value {
     };
     {
         let mut s = state.borrow_mut();
-        s.config.scale = 100.0;
-        s.config.max_width = 200.0;
-        s.config.show_titles = true;
+        s.config_mut().scale = 100.0;
+        s.config_mut().max_width = 200.0;
+        s.config_mut().show_titles = true;
         Rc::make_mut(&mut s.snapshot)
             .windows
             .retain(|w| w.id == 1 || w.id == 2);
@@ -920,7 +920,7 @@ fn check_system_features(state: &Shared) -> serde_json::Value {
     state.borrow_mut().received_snapshot = false;
     system_action(state, crate::system_actions::SystemAction::Sort);
     let sort_defers = state.borrow().pending_system_sort && !state.borrow().received_snapshot;
-    state.borrow_mut().config.show_menubar = false;
+    state.borrow_mut().config_mut().show_menubar = false;
     system_action(state, crate::system_actions::SystemAction::Hide);
     let hide = state.borrow().config.hidden_displays.len() == screens().len()
         && state.borrow().config.show_menubar;
@@ -955,12 +955,12 @@ fn check_start_search(state: &Shared) -> serde_json::Value {
                 path: String::new(),
             })
             .collect();
-        s.config.pins = vec![crate::config::Pin {
+        s.config_mut().pins = vec![crate::config::Pin {
             bundle: "qa.search.1".into(),
             action: "launchOrActivateApp".into(),
         }];
-        s.config.recent = vec!["qa.search.0".into()];
-        s.config.app_order = vec!["qa.search.1".into()];
+        s.config_mut().recent = vec!["qa.search.0".into()];
+        s.config_mut().app_order = vec!["qa.search.1".into()];
         s.last_catalog = Instant::now();
         saved
     };
@@ -1040,8 +1040,8 @@ fn check_start_search(state: &Shared) -> serde_json::Value {
 fn check_snapshot_updates(state: &Shared, count: usize) -> serde_json::Value {
     // This final workload uses only synthetic records and the hidden preview.
     let mut s = state.borrow_mut();
-    s.config.thumbnails = true;
-    s.config.reset_space_order = true;
+    s.config_mut().thumbnails = true;
+    s.config_mut().reset_space_order = true;
     s.pending_focus = None;
     s.hover = None;
     s.preview_id = None;
@@ -1051,7 +1051,7 @@ fn check_snapshot_updates(state: &Shared, count: usize) -> serde_json::Value {
         .into_iter()
         .flat_map(|windows| [true, false].map(|thumbnails| (windows, thumbnails)))
     {
-        s.config.thumbnails = thumbnails;
+        s.config_mut().thumbnails = thumbnails;
         s.order.clear();
         s.known_spaces.clear();
         s.activity = crate::window_order::Activity::default();
@@ -1105,7 +1105,7 @@ fn check_snapshot_updates(state: &Shared, count: usize) -> serde_json::Value {
         }
         cases.push(serde_json::json!({"windows":windows,"thumbnails":thumbnails,"passed":correct,"unchanged_snapshot":timing.json(),"changed_snapshot":changed_timing.json()}));
     }
-    s.config.thumbnails = true;
+    s.config_mut().thumbnails = true;
     let mut next = s.snapshot.as_ref().clone();
     next.windows.truncate(3);
     apply_snapshot(&mut s, next);
@@ -1200,7 +1200,7 @@ fn check_snapshot_updates(state: &Shared, count: usize) -> serde_json::Value {
     next.screen_allowed = true;
     apply_snapshot(&mut s, next);
     seed(&mut s);
-    s.config.thumbnails = false;
+    s.config_mut().thumbnails = false;
     let next = s.snapshot.as_ref().clone();
     apply_snapshot(&mut s, next);
     let disabled_cleanup = released(&s);
@@ -1209,7 +1209,7 @@ fn check_snapshot_updates(state: &Shared, count: usize) -> serde_json::Value {
     let next = s.snapshot.as_ref().clone();
     apply_snapshot(&mut s, next);
     let cache_cleanup = released(&s);
-    s.config.thumbnails = true;
+    s.config_mut().thumbnails = true;
     seed(&mut s);
     let mut next = s.snapshot.as_ref().clone();
     next.windows.retain(|w| w.id != 2);
@@ -1235,10 +1235,10 @@ fn check_presentation_updates(state: &Shared) -> serde_json::Value {
         let mut s = state.borrow_mut();
         let saved = (s.config.clone(), s.snapshot.clone(), s.pending_focus);
         s.pending_focus = None;
-        s.config.indicate_minimized = true;
-        s.config.indicate_hidden = true;
-        s.config.show_hidden = true;
-        s.config.show_all_spaces = true;
+        s.config_mut().indicate_minimized = true;
+        s.config_mut().indicate_hidden = true;
+        s.config_mut().show_hidden = true;
+        s.config_mut().show_all_spaces = true;
         saved
     };
     let mut cases = Vec::new();
@@ -1267,9 +1267,9 @@ fn check_presentation_updates(state: &Shared) -> serde_json::Value {
         };
         {
             let mut s = state.borrow_mut();
-            s.config.show_titles = show_titles;
-            s.config.theme = theme.into();
-            s.config.font_size = 13.0 + i as f64 * 0.25;
+            s.config_mut().show_titles = show_titles;
+            s.config_mut().theme = theme.into();
+            s.config_mut().font_size = 13.0 + i as f64 * 0.25;
             if i % 2 == 0 {
                 Rc::make_mut(&mut s.snapshot)
                     .badges
@@ -1357,15 +1357,15 @@ fn check_presentation_updates(state: &Shared) -> serde_json::Value {
 fn check_sort(state: &Shared) -> serde_json::Value {
     {
         let mut s = state.borrow_mut();
-        s.config.show_sort = true;
-        s.config.compact_related_windows = false;
-        s.config.group_by_app = true;
-        s.config.pins = vec![Pin {
+        s.config_mut().show_sort = true;
+        s.config_mut().compact_related_windows = false;
+        s.config_mut().group_by_app = true;
+        s.config_mut().pins = vec![Pin {
             bundle: "com.apple.finder".into(),
             action: "launchOrActivateApp".into(),
         }];
-        s.config.app_order = vec!["com.apple.Safari".into(), "com.apple.TextEdit".into()];
-        s.config.app_order_initialized = true;
+        s.config_mut().app_order = vec!["com.apple.Safari".into(), "com.apple.TextEdit".into()];
+        s.config_mut().app_order_initialized = true;
         Rc::make_mut(&mut s.snapshot).windows = (1..=5)
             .map(|id| Window {
                 id,
@@ -1491,7 +1491,7 @@ fn check_sort(state: &Shared) -> serde_json::Value {
         in_bounds && render_fixture_view(&p.panel.contentView().unwrap(), "sort-order-editor.png")
     };
     // Stress the full bounded order list; all rows remain reachable in the scroll view.
-    state.borrow_mut().config.app_order = (0..crate::window_order::MAX_APPS)
+    state.borrow_mut().config_mut().app_order = (0..crate::window_order::MAX_APPS)
         .map(|i| format!("qa.app.{i}"))
         .collect();
     build_preferences(state, 10);
@@ -1545,10 +1545,10 @@ fn check_pins(state: &Shared) -> serde_json::Value {
         .collect();
     {
         let mut s = state.borrow_mut();
-        s.config.pins = configured.clone();
-        s.config.all_displays = false;
-        s.config.show_hidden = false;
-        s.config.blacklist = vec![bundles[1].into()];
+        s.config_mut().pins = configured.clone();
+        s.config_mut().all_displays = false;
+        s.config_mut().show_hidden = false;
+        s.config_mut().blacklist = vec![bundles[1].into()];
         Rc::make_mut(&mut s.snapshot).windows.clear();
         s.pending_focus = None;
     }
@@ -1664,7 +1664,7 @@ fn check_focus_clicks(state: &Shared) -> serde_json::Value {
             w.minimized = false;
         }
         s.pending_focus = None;
-        s.config.click_hides_app = false;
+        s.config_mut().click_hides_app = false;
         saved
     };
     render(state);
@@ -1714,7 +1714,7 @@ fn check_focus_clicks(state: &Shared) -> serde_json::Value {
         let mut s = state.borrow_mut();
         Rc::make_mut(&mut s.snapshot).windows = windows;
         s.pending_focus = pending;
-        s.config.click_hides_app = hides;
+        s.config_mut().click_hides_app = hides;
     }
     render(state);
     serde_json::json!({"passed":stale_focus_reactivates && repeat_pending_reactivates && minimized_reactivates && confirmed_focus_toggles && hidden_reactivates && font_size_changes,"stale_focus_reactivates":stale_focus_reactivates,"repeat_pending_reactivates":repeat_pending_reactivates,"minimized_reactivates":minimized_reactivates,"confirmed_focus_toggles":confirmed_focus_toggles,"hidden_reactivates":hidden_reactivates,"font_size_changes":font_size_changes})
@@ -1847,7 +1847,7 @@ fn check_cursor_and_clicks(state: &Shared) -> serde_json::Value {
         && !task_button_visible(&buttons[&Action::Window(1)], &scroll);
     passed &= warming_visible_only;
     for dragging in [false, true] {
-        state.borrow_mut().config.task_dragging = dragging;
+        state.borrow_mut().config_mut().task_dragging = dragging;
         let order = state.borrow().order.clone();
         let point =
             button.convertPoint_toView(NSPoint::new(button.bounds().size.width / 2.0, 16.0), None);
@@ -1862,7 +1862,7 @@ fn check_cursor_and_clicks(state: &Shared) -> serde_json::Value {
         motion_clicks += usize::from(clicked);
         passed &= clicked;
     }
-    state.borrow_mut().config.task_dragging = true;
+    state.borrow_mut().config_mut().task_dragging = true;
     let other = &buttons[&Action::Window(63)];
     let from =
         button.convertPoint_toView(NSPoint::new(button.bounds().size.width / 2.0, 16.0), None);
@@ -1894,8 +1894,8 @@ fn check_minimized_preview(state: &Shared) -> serde_json::Value {
     let image = platform::Image(Retained::into_raw(bitmap).cast());
     let (number, anchor) = {
         let mut s = state.borrow_mut();
-        s.config.thumbnails = true;
-        s.config.hover_ms = 0;
+        s.config_mut().thumbnails = true;
+        s.config_mut().hover_ms = 0;
         Rc::make_mut(&mut s.snapshot).screen_allowed = true;
         for w in &mut Rc::make_mut(&mut s.snapshot).windows {
             w.minimized = w.id == 63 || w.id == 64;
@@ -1940,9 +1940,9 @@ fn check_minimized_preview(state: &Shared) -> serde_json::Value {
             (17.0, 130.0, true, "東京 👩🏽‍💻"),
             (13.0, 100.0, false, "Renamed preview"),
         ] {
-            s.config.thumbnail_font = font;
-            s.config.thumbnail_scale = scale;
-            s.config.thumbnail_titles = visible;
+            s.config_mut().thumbnail_font = font;
+            s.config_mut().thumbnail_scale = scale;
+            s.config_mut().thumbnail_titles = visible;
             Rc::make_mut(&mut s.snapshot)
                 .windows
                 .iter_mut()
@@ -1964,9 +1964,9 @@ fn check_minimized_preview(state: &Shared) -> serde_json::Value {
             correct &= std::ptr::eq(&*native_title, &*p.title.stringValue())
                 && std::ptr::eq(&*native_font, &*p.title.font().unwrap());
         }
-        s.config.thumbnail_font = saved.0;
-        s.config.thumbnail_scale = saved.1;
-        s.config.thumbnail_titles = saved.2;
+        s.config_mut().thumbnail_font = saved.0;
+        s.config_mut().thumbnail_scale = saved.1;
+        s.config_mut().thumbnail_titles = saved.2;
         Rc::make_mut(&mut s.snapshot)
             .windows
             .iter_mut()

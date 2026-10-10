@@ -135,7 +135,7 @@ pub(super) fn edit(state: &Shared, edit: Edit) {
         }
     }
     order.truncate(crate::window_order::MAX_APPS);
-    let mut config = s.config.clone();
+    let mut config = s.config.as_ref().clone();
     config.app_order = order;
     config.app_order_initialized = true;
     config.normalize();
@@ -147,13 +147,13 @@ pub(super) fn edit(state: &Shared, edit: Edit) {
     };
     match saved {
         Ok(()) => {
-            s.config = config;
+            s.config = Rc::new(config);
             s.sort_order_error = message;
         }
         Err(error) => s.sort_order_error = Some(format!("Order could not be saved: {error}")),
     }
     drop(s);
-    show_preferences(state, 10);
+    build_preferences(state, 10);
     if let Some(offset) = scroll_position
         && let Some(p) = &state.borrow().preferences
     {
