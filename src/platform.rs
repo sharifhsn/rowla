@@ -993,28 +993,19 @@ pub fn import_pins(config: &mut Config) {
 pub fn dock_app_order() -> Vec<String> {
     use objc2_foundation::NSDictionary;
     let defaults = objc2_foundation::NSUserDefaults::standardUserDefaults();
-    let Some(domain) = defaults.persistentDomainForName(&NSString::from_str("com.apple.dock"))
+    let Some(tiles) = defaults
+        .persistentDomainForName(&NSString::from_str("com.apple.dock"))
+        .and_then(|domain| domain.objectForKey(&NSString::from_str("persistent-apps")))
+        .and_then(|value| value.downcast::<NSArray<AnyObject>>().ok())
     else {
-        return vec![];
-    };
-    let Some(value) = domain.objectForKey(&NSString::from_str("persistent-apps")) else {
-        return vec![];
-    };
-    let Some(tiles) = value.downcast_ref::<NSArray<AnyObject>>() else {
         return vec![];
     };
     let mut result = Vec::new();
     for tile in tiles.iter().take(crate::window_order::MAX_APPS) {
-        let Some(tile) = tile.downcast_ref::<NSDictionary>() else {
-            continue;
-        };
-        let Some(data) = tile.objectForKey(&NSString::from_str("tile-data")) else {
-            continue;
-        };
-        let Some(data) = data.downcast_ref::<NSDictionary>() else {
-            continue;
-        };
-        if let Some(bundle) = data.objectForKey(&NSString::from_str("bundle-identifier"))
+        if let Some(tile) = tile.downcast_ref::<NSDictionary>()
+            && let Some(data) = tile.objectForKey(&NSString::from_str("tile-data"))
+            && let Some(data) = data.downcast_ref::<NSDictionary>()
+            && let Some(bundle) = data.objectForKey(&NSString::from_str("bundle-identifier"))
             && let Some(bundle) = bundle.downcast_ref::<NSString>()
         {
             let bundle = bundle.to_string();
