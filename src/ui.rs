@@ -138,7 +138,7 @@ struct State {
     pending_system_sort: bool,
     received_snapshot: bool,
     bars: Vec<Bar>,
-    icons: HashMap<String, Retained<NSImage>>,
+    icons: HashMap<Box<str>, Retained<NSImage>>,
     profile_badges: chrome_profiles::Service,
     order: Vec<u32>,
     activity: crate::window_order::Activity,
@@ -663,21 +663,20 @@ impl ActionButton {
         let b: Retained<Self> =
             unsafe { msg_send![super(Self::alloc(m).set_ivars(ivars)), initWithFrame: r] };
         b.setTitle(&NSString::from_str(title));
+        let apps = s.borrow().apps.clone();
         let accessible = match &b.ivars().action {
-            Action::Start(_) => "Start".into(),
-            Action::Sort => "Sort windows".into(),
-            Action::ClosePreview => "Close previewed window".into(),
-            Action::Pin(bundle, _) if title.is_empty() => s
-                .borrow()
-                .apps
+            Action::Start(_) => "Start",
+            Action::Sort => "Sort windows",
+            Action::ClosePreview => "Close previewed window",
+            Action::Pin(bundle, _) if title.is_empty() => apps
                 .iter()
                 .find(|app| app.bundle == *bundle)
-                .map(|app| app.name.clone())
-                .unwrap_or_else(|| bundle.clone()),
-            _ if title.is_empty() => "Taskbar action".into(),
-            _ => title.into(),
+                .map(|app| app.name.as_str())
+                .unwrap_or(bundle),
+            _ if title.is_empty() => "Taskbar action",
+            _ => title,
         };
-        b.setAccessibilityLabel(Some(&NSString::from_str(&accessible)));
+        b.setAccessibilityLabel(Some(&NSString::from_str(accessible)));
         if matches!(
             b.ivars().action,
             Action::Window(_) | Action::Pin(..) | Action::Start(_)
@@ -716,6 +715,12 @@ impl ActionButton {
             }
             b.setUsesSingleLineMode(true);
             b.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
+        }
+        if matches!(
+            b.ivars().action,
+            Action::Window(_) | Action::Bubble(_) | Action::Tab(..) | Action::RelatedMore(_)
+        ) {
+            drop(add_arrow_tracking(&b));
         }
         b
     }
@@ -881,10 +886,13 @@ impl TaskScrollView {
 fn update_arrow_tracking(view: &NSView, tracking: &RefCell<Option<Retained<NSTrackingArea>>>) {
     // InVisibleRect follows clipping and size changes automatically. Keep the
     // view's one area instead of replacing it whenever AppKit updates tracking.
-    if tracking.borrow().is_some() {
-        return;
+    if tracking.borrow().is_none() {
+        let area = add_arrow_tracking(view);
+        *tracking.borrow_mut() = Some(area);
     }
-    // SAFETY: both native owners implement mouseEntered: and mouseMoved:.
+}
+fn add_arrow_tracking(view: &NSView) -> Retained<NSTrackingArea> {
+    // SAFETY: these views implement mouseEntered: and mouseMoved:.
     // ActiveAlways keeps recovery working in this nonactivating panel; AppKit
     // does not deliver cursorUpdate: for ActiveAlways tracking areas.
     let area = unsafe {
@@ -900,7 +908,7 @@ fn update_arrow_tracking(view: &NSView, tracking: &RefCell<Option<Retained<NSTra
         )
     };
     view.addTrackingArea(&area);
-    *tracking.borrow_mut() = Some(area);
+    area
 }
 fn contains(r: NSRect, p: NSPoint) -> bool {
     p.x >= r.origin.x
@@ -1704,7 +1712,6 @@ fn render_with_frames(state: &Shared, frames: Vec<(u32, NSRect)>, render_started
                     std::borrow::Cow::Owned(format!("{prefix}{left}{title}{right}"))
                 }
             };
-            let new = !old.contains_key(&Action::Window(w.id));
             let b = reuse_button(
                 state,
                 &mut old,
@@ -1735,23 +1742,6 @@ fn render_with_frames(state: &Shared, frames: Vec<(u32, NSRect)>, render_started
             let alpha = if w.minimized || w.hidden { 0.65 } else { 1.0 };
             if b.alphaValue() != alpha {
                 b.setAlphaValue(alpha);
-            }
-            if new {
-                let tracking = unsafe {
-                    NSTrackingArea::initWithRect_options_owner_userInfo(
-                        NSTrackingArea::alloc(),
-                        rect(0.0, 0.0, tw, h),
-                        NSTrackingAreaOptions::MouseEnteredAndExited
-                            | NSTrackingAreaOptions::MouseMoved
-                            | NSTrackingAreaOptions::ActiveAlways
-                            | NSTrackingAreaOptions::InVisibleRect,
-                        Some(&b),
-                        None,
-                    )
-                };
-                {
-                    b.addTrackingArea(&tracking);
-                }
             }
             set_badge(state, &b, &w.bundle);
             task_children.push(as_view(&b));
@@ -1796,7 +1786,7 @@ fn render_with_frames(state: &Shared, frames: Vec<(u32, NSRect)>, render_started
     let mut s = state.borrow_mut();
     if s.start.is_none() {
         open_apps.extend(c.pins.iter().map(|p| p.bundle.as_str()));
-        s.icons.retain(|k, _| open_apps.contains(k.as_str()));
+        s.icons.retain(|k, _| open_apps.contains(k.as_ref()));
     }
     s.performance.render.record(render_started.elapsed());
 }
@@ -3043,8 +3033,8 @@ fn build_preferences(state: &Shared, page: usize) {
     };
     clear(&body);
     set_theme(&panel, &c.theme);
-    let controls = match page {
-        0 => vec![
+    let controls: &[(&str, &str)] = match page {
+        0 => &[
             ("start_at_login", "Start at Login"),
             ("show_start", "Show Start button"),
             ("show_sort", "Show Sort button"),
@@ -3073,7 +3063,7 @@ fn build_preferences(state: &Shared, page: usize) {
             ),
             ("main_only", "Show taskbar on main display only"),
         ],
-        1 => vec![
+        1 => &[
             ("center", "Center tasks and buttons"),
             ("show_titles", "Show window titles in tasks"),
             ("thumbnail_titles", "Show thumbnail window titles"),
@@ -3086,12 +3076,12 @@ fn build_preferences(state: &Shared, page: usize) {
                 "Indicate hidden windows with (parentheses)",
             ),
         ],
-        2 => vec![("show_menubar", "Show menubar icon")],
-        3 => vec![
+        2 => &[("show_menubar", "Show menubar icon")],
+        3 => &[
             ("thumbnails", "Show window thumbnail previews"),
             ("thumbnail_titles", "Show thumbnail window titles"),
         ],
-        5 => vec![
+        5 => &[
             ("resize_overlap", "Resize windows overlapping Taskbar"),
             ("fully_hide_dock", "Fully hide Dock while running"),
             ("discord_hidden", "Do not show hidden Discord windows"),
@@ -3100,8 +3090,8 @@ fn build_preferences(state: &Shared, page: usize) {
                 "Reset order on Space/fullscreen changes",
             ),
         ],
-        7 => vec![("local_crash_reports", "Keep crash reports locally")],
-        _ => vec![],
+        7 => &[("local_crash_reports", "Keep crash reports locally")],
+        _ => &[],
     };
     let heading = [
         "Taskbar",
@@ -3132,7 +3122,7 @@ fn build_preferences(state: &Shared, page: usize) {
         sort_order::build_editor(state, &body, &c, y);
         body.scrollPoint(NSPoint::new(0.0, content_height));
     }
-    for (key, title) in controls {
+    for &(key, title) in controls {
         let value = bool_setting(&mut c, key).is_some_and(|v| *v);
         let b = ActionButton::new(
             state,
@@ -3206,8 +3196,8 @@ fn build_preferences(state: &Shared, page: usize) {
         );
         body.addSubview(&shortcuts);
     }
-    let values = match page {
-        1 => vec![
+    let values: &[(&str, &str, f64, f64, f64)] = match page {
+        1 => &[
             ("scale", "Taskbar size (%)", c.scale, 60.0, 200.0),
             ("font_size", "Task font (pt)", c.font_size, 9.0, 24.0),
             (
@@ -3248,16 +3238,16 @@ fn build_preferences(state: &Shared, page: usize) {
                 3000.0,
             ),
         ],
-        3 => vec![(
+        3 => &[(
             "hover_ms",
             "Hover delay (ms)",
             c.hover_ms as f64,
             0.0,
             3000.0,
         )],
-        _ => vec![],
+        _ => &[],
     };
-    for (key, title, value, min, max) in values {
+    for &(key, title, value, min, max) in values {
         let t = label(
             &format!("{title}: {value:.0}"),
             rect(8.0, y, 300.0, 24.0),
@@ -3432,7 +3422,6 @@ fn build_preferences(state: &Shared, page: usize) {
         let t = label(&error, rect(8.0, 5.0, 730.0, 50.0), 11.0);
         body.addSubview(&t);
     }
-    let _ = y;
     body.scrollPoint(NSPoint::new(0.0, content_height));
     if state.borrow().gui_smoke.is_none() {
         panel.makeKeyAndOrderFront(None);
@@ -3649,26 +3638,24 @@ fn activate_start_selection(state: &Shared) {
 }
 fn move_start_selection(state: &Shared, direction: isize) {
     search_start(state);
-    let (body, selected) = {
+    let (body, previous, selected) = {
         let mut s = state.borrow_mut();
         let Some(m) = s.start.as_mut() else { return };
         if m.choices.is_empty() {
             return;
         }
+        let previous = m.choices.get(m.selected).cloned();
         m.selected = m
             .selected
             .saturating_add_signed(direction)
             .min(m.choices.len() - 1);
-        (m.body.clone(), m.selected)
+        (m.body.clone(), previous, m.choices[m.selected].clone())
     };
-    for view in body.subviews() {
-        if let Some(b) = view.downcast_ref::<ActionButton>() {
-            NSView::setNeedsDisplay(b, true);
-            if b.ivars().start_index.get() == Some(selected) {
-                body.scrollRectToVisible(b.frame());
-            }
-        }
+    if let Some(previous) = previous {
+        NSView::setNeedsDisplay(&previous, true);
     }
+    NSView::setNeedsDisplay(&selected, true);
+    body.scrollRectToVisible(selected.frame());
 }
 pub fn run() -> Result<(), String> {
     run_mode(None, None, None)

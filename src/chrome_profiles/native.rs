@@ -96,6 +96,7 @@ impl CachedCatalog {
         self.pictures
             .retain(|folder, _| catalog.profiles.iter().any(|p| p.folder == *folder));
         for profile in &mut catalog.profiles {
+            let profile = Arc::make_mut(profile);
             if crate::runtime::stopping() {
                 break;
             }

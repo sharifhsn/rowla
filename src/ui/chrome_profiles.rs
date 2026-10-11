@@ -9,7 +9,7 @@ use objc2_core_graphics::{
 };
 use std::sync::Arc;
 struct Cached {
-    source: Profile,
+    source: Arc<Profile>,
     image: Retained<NSImage>,
 }
 type FileWorker = (mpsc::SyncSender<Browsers>, mpsc::Receiver<Vec<Catalog>>);
@@ -43,13 +43,11 @@ impl Service {
             && let Ok(catalogs) = rx.try_recv()
         {
             self.pending = false;
-            if active == self.requested {
-                if self.catalogs != catalogs {
-                    self.install(catalogs);
-                    changed = true;
-                }
-            } else {
+            if active != self.requested {
                 self.next = None;
+            } else if self.catalogs != catalogs {
+                self.install(catalogs);
+                changed = true;
             }
         }
         if (active != self.requested
@@ -78,8 +76,7 @@ impl Service {
                 else {
                     return false;
                 };
-                // Keep the image but share the current catalog's name.
-                cached.source.name = profile.name.clone();
+                cached.source = profile.clone();
                 true
             });
             images.shrink_to_fit();
@@ -100,7 +97,7 @@ impl Service {
         &mut self,
         bundle: &str,
         title: &str,
-    ) -> Option<(Retained<NSImage>, Arc<str>)> {
+    ) -> Option<(Retained<NSImage>, Arc<Profile>)> {
         let browser = Browser::for_bundle(bundle)?;
         let profile = self
             .catalogs
@@ -108,8 +105,8 @@ impl Service {
             .find(|c| c.browser == browser)?
             .profile_for_title(title)?;
         // install removes badges whose source profile changed.
-        // Each browser has at most 32 profiles. Borrow their existing folders
-        // instead of allocating a second cache key on every redraw.
+        // Each browser has at most 32 profiles. Share their complete records
+        // with the file worker and cache instead of copying their strings.
         let images = &mut self.images[browser as usize];
         let index = images
             .iter()
@@ -124,7 +121,7 @@ impl Service {
                 index
             });
         let cached = &images[index];
-        Some((cached.image.clone(), profile.name.clone()))
+        Some((cached.image.clone(), profile.clone()))
     }
 }
 fn photo(profile: &Profile) -> Option<Retained<NSImage>> {
@@ -171,7 +168,7 @@ fn make_badge(profile: &Profile) -> Retained<NSImage> {
     let local = profile
         .name
         .rsplit_once(" (")
-        .map_or(profile.name.as_ref(), |(_, local)| local);
+        .map_or(profile.name.as_str(), |(_, local)| local);
     let initial = NSString::from_str(
         &local
             .chars()
@@ -271,9 +268,9 @@ pub(super) fn apply(state: &Shared, button: &ActionButton, window: &Window) {
         *current = image.cloned();
         NSView::setNeedsDisplay(button, true);
     }
-    let (prefix, profile) = badge
-        .as_ref()
-        .map_or(("", ""), |(_, name)| ("\nChrome profile: ", name.as_ref()));
+    let (prefix, profile) = badge.as_ref().map_or(("", ""), |(_, profile)| {
+        ("\nChrome profile: ", profile.name.as_str())
+    });
     set_tooltip(
         button,
         &[

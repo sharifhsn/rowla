@@ -61,8 +61,7 @@ impl Browser {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Profile {
     pub folder: String,
-    /// Catalogs and badges share this owned display name.
-    pub name: Arc<str>,
+    pub name: String,
     pub color: u32,
     pub picture_file: Option<String>,
     /// Shared, owned BGRA pixels. Each image is exactly 32 × 32 pixels.
@@ -71,15 +70,15 @@ pub(crate) struct Profile {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Catalog {
     pub browser: Browser,
-    pub profiles: Vec<Profile>,
+    pub profiles: Vec<Arc<Profile>>,
 }
 impl Catalog {
-    pub(crate) fn profile_for_title(&self, title: &str) -> Option<&Profile> {
+    pub(crate) fn profile_for_title(&self, title: &str) -> Option<&Arc<Profile>> {
         let name = title
             .rsplit_once(self.browser.separator())
             .map(|(_, name)| name);
         if let Some(name) = name {
-            let mut matches = self.profiles.iter().filter(|p| p.name.as_ref() == name);
+            let mut matches = self.profiles.iter().filter(|p| p.name == name);
             let first = matches.next();
             return first.filter(|_| matches.next().is_none());
         }
@@ -210,7 +209,7 @@ pub(crate) fn parse(browser: Browser, bytes: &[u8]) -> Option<Catalog> {
         .iter()
         .map(|(folder, p)| Profile {
             folder: folder.clone(),
-            name: p.display(&state.profile.info_cache).into(),
+            name: p.display(&state.profile.info_cache),
             color: p
                 .profile_highlight_color
                 .map_or(0xff4285f4, |color| color as u32 | 0xff000000),
@@ -219,6 +218,7 @@ pub(crate) fn parse(browser: Browser, bytes: &[u8]) -> Option<Catalog> {
             .then(|| p.gaia_picture_file_name.clone()),
             pixels: None,
         })
+        .map(Arc::new)
         .collect();
     Some(Catalog { browser, profiles })
 }
@@ -246,7 +246,7 @@ mod tests {
         assert_eq!(
             c.profiles
                 .iter()
-                .map(|p| p.name.as_ref())
+                .map(|p| p.name.as_str())
                 .collect::<Vec<_>>(),
             ["Alex", "Alex (Work)", "ALEX (School)"]
         );

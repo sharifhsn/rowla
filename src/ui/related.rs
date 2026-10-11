@@ -109,7 +109,6 @@ pub(super) fn render_bubbles(
                 false,
             )
         };
-        let new = !old.contains_key(&action);
         let b = reuse_button(
             state,
             old,
@@ -125,21 +124,6 @@ pub(super) fn render_bubbles(
         set_tooltip(&b, &[&tooltip]);
         b.setAccessibilityLabel(Some(&NSString::from_str(&tooltip)));
         b.set_window_focus(active, 9.0 * scale);
-        if new {
-            let tracking = unsafe {
-                NSTrackingArea::initWithRect_options_owner_userInfo(
-                    NSTrackingArea::alloc(),
-                    b.bounds(),
-                    NSTrackingAreaOptions::MouseEnteredAndExited
-                        | NSTrackingAreaOptions::MouseMoved
-                        | NSTrackingAreaOptions::ActiveAlways
-                        | NSTrackingAreaOptions::InVisibleRect,
-                    Some(&b),
-                    None,
-                )
-            };
-            b.addTrackingArea(&tracking);
-        }
         children.push(as_view(&b));
         buttons.insert(action, b);
     }

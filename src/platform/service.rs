@@ -219,9 +219,8 @@ impl Drop for WorkspaceEvents {
         }
     }
 }
-#[derive(Clone, PartialEq)]
+#[derive(PartialEq)]
 struct Meta {
-    pid: i32,
     bundle: String,
     name: String,
     path: String,
@@ -464,7 +463,6 @@ impl Service {
                 continue;
             }
             let meta = Meta {
-                pid,
                 bundle,
                 name: app
                     .localizedName()

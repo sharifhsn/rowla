@@ -400,16 +400,18 @@ fn check_chrome_profiles(state: &Shared) -> serde_json::Value {
             std::mem::take(&mut s.profile_badges),
         )
     };
-    let profile = |folder: &str, name: &str, color: u32, picture: bool| Profile {
-        folder: folder.into(),
-        name: name.into(),
-        color,
-        picture_file: None,
-        pixels: picture.then(|| {
-            [color as u8, (color >> 8) as u8, (color >> 16) as u8, 255]
-                .repeat(AVATAR_SIDE * AVATAR_SIDE)
-                .into()
-        }),
+    let profile = |folder: &str, name: &str, color: u32, picture: bool| {
+        std::sync::Arc::new(Profile {
+            folder: folder.into(),
+            name: name.into(),
+            color,
+            picture_file: None,
+            pixels: picture.then(|| {
+                [color as u8, (color >> 8) as u8, (color >> 16) as u8, 255]
+                    .repeat(AVATAR_SIDE * AVATAR_SIDE)
+                    .into()
+            }),
+        })
     };
     let cache_lifecycle = {
         let cases = [
@@ -447,8 +449,8 @@ fn check_chrome_profiles(state: &Shared) -> serde_json::Value {
             .iter()
             .map(|(_, bundle, title)| cache.badge(bundle, title).unwrap())
             .collect();
-        let separate = originals.iter().enumerate().all(|(i, (image, name))| {
-            name.as_ref() == "Alex"
+        let separate = originals.iter().enumerate().all(|(i, (image, profile))| {
+            profile.name == "Alex"
                 && originals[..i]
                     .iter()
                     .all(|(other, _)| !std::ptr::eq(&**image, &**other))
@@ -458,15 +460,16 @@ fn check_chrome_profiles(state: &Shared) -> serde_json::Value {
         let shared = cases
             .iter()
             .zip(&originals)
-            .all(|((_, bundle, title), (image, name))| {
-                let (next_image, next_name) = cache.badge(bundle, title).unwrap();
-                std::ptr::eq(&**image, &*next_image) && std::sync::Arc::ptr_eq(name, &next_name)
+            .all(|((_, bundle, title), (image, profile))| {
+                let (next_image, next_profile) = cache.badge(bundle, title).unwrap();
+                std::ptr::eq(&**image, &*next_image)
+                    && std::sync::Arc::ptr_eq(profile, &next_profile)
             });
-        catalogs[0].profiles[0].color ^= 1;
+        std::sync::Arc::make_mut(&mut catalogs[0].profiles[0]).color ^= 1;
         cache.install(catalogs);
         let updated = cache.badge(cases[3].1, cases[3].2).unwrap();
         let replaced = !std::ptr::eq(&*updated.0, &*originals[3].0);
-        let name = std::sync::Arc::downgrade(&originals[0].1);
+        let profile = std::sync::Arc::downgrade(&originals[0].1);
         cache.install(vec![]);
         drop(originals);
         drop(updated);
@@ -474,7 +477,7 @@ fn check_chrome_profiles(state: &Shared) -> serde_json::Value {
             && shared
             && replaced
             && cache.diagnostics()["cached_badges"] == 0
-            && name.upgrade().is_none()
+            && profile.upgrade().is_none()
     };
     {
         let mut s = state.borrow_mut();
@@ -1028,6 +1031,16 @@ fn check_start_search(state: &Shared) -> serde_json::Value {
                 .all(|(a, b)| std::ptr::eq(&*a, &*b))
         {
             unchanged_reuses += 1;
+        }
+        for direction in [isize::MAX, isize::MIN] {
+            move_start_selection(state, direction);
+            let selected = state.borrow().start.as_ref().unwrap().selected;
+            let expected = if direction > 0 {
+                expected.len().saturating_sub(1)
+            } else {
+                0
+            };
+            *checks.last_mut().unwrap() &= selected == expected;
         }
     }
     let mut s = state.borrow_mut();
