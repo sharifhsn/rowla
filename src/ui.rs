@@ -110,7 +110,7 @@ struct StartMenu {
     body: Retained<NSView>,
     query: String,
     purpose: PickerPurpose,
-    choices: Vec<Action>,
+    choices: Vec<Retained<ActionButton>>,
     selected: usize,
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -165,7 +165,7 @@ struct State {
     preview_until: Option<Instant>,
     tx: mpsc::SyncSender<Command>,
     rx: mpsc::Receiver<Snapshot>,
-    apps: Vec<Application>,
+    apps: Rc<Vec<Application>>,
     apps_rx: mpsc::Receiver<Vec<Application>>,
     delegate: Option<NonNull<Delegate>>,
     status: Option<Retained<NSStatusItem>>,
@@ -1256,7 +1256,7 @@ fn tick_inner(state: &Shared) {
             s.dirty = true;
         }
         if let Ok(apps) = s.apps_rx.try_recv() {
-            s.apps = apps;
+            s.apps = Rc::new(apps);
             s.catalog_busy = false;
             if let Some(m) = s.start.as_mut() {
                 m.query = "\0".into();
@@ -3017,9 +3017,7 @@ fn build_preferences(state: &Shared, page: usize) {
                 rect(8.0 + i as f64 * 73.0, 646.0, 71.0, 28.0),
             );
             b.setFont(Some(&NSFont::systemFontOfSize(12.0)));
-            {
-                root.addSubview(&b);
-            }
+            root.addSubview(&b);
         }
         let scroll =
             NSScrollView::initWithFrame(NSScrollView::alloc(m), rect(16.0, 16.0, 788.0, 615.0));
@@ -3027,9 +3025,7 @@ fn build_preferences(state: &Shared, page: usize) {
         scroll.setDrawsBackground(false);
         let body = NSView::initWithFrame(NSView::alloc(m), rect(0.0, 0.0, 766.0, 615.0));
         scroll.setDocumentView(Some(&body));
-        {
-            root.addSubview(&scroll);
-        }
+        root.addSubview(&scroll);
         state.borrow_mut().preferences = Some(Preferences {
             panel: p,
             body,
@@ -3130,9 +3126,7 @@ fn build_preferences(state: &Shared, page: usize) {
     body.setFrameSize(NSSize::new(body.frame().size.width, content_height));
     let mut y = content_height - 35.0;
     let t = label(heading, rect(8.0, y, 730.0, 28.0), 22.0);
-    {
-        body.addSubview(&t);
-    }
+    body.addSubview(&t);
     y -= 42.0;
     if page == 10 {
         sort_order::build_editor(state, &body, &c, y);
@@ -3148,9 +3142,7 @@ fn build_preferences(state: &Shared, page: usize) {
         );
         b.setButtonType(NSButtonType::Switch);
         b.setState(if value { 1 } else { 0 });
-        {
-            body.addSubview(&b);
-        }
+        body.addSubview(&b);
         y -= 34.0;
     }
     if page == 2 {
@@ -3271,9 +3263,7 @@ fn build_preferences(state: &Shared, page: usize) {
             rect(8.0, y, 300.0, 24.0),
             13.0,
         );
-        {
-            body.addSubview(&t);
-        }
+        body.addSubview(&t);
         let slider = NSSlider::initWithFrame(NSSlider::alloc(m), rect(320.0, y, 380.0, 24.0));
         slider.setMinValue(min);
         slider.setMaxValue(max);
@@ -3327,9 +3317,7 @@ fn build_preferences(state: &Shared, page: usize) {
             &format!("{k}: {v} (click to change)"),
             rect(8.0, y, 450.0, 28.0),
         );
-        {
-            body.addSubview(&b);
-        }
+        body.addSubview(&b);
         y -= 40.0;
     }
     if page == 4 {
@@ -3346,9 +3334,7 @@ fn build_preferences(state: &Shared, page: usize) {
             rect(8.0, y, 730.0, 30.0),
             13.0,
         );
-        {
-            body.addSubview(&t);
-        }
+        body.addSubview(&t);
         y -= 40.0;
         for b in &c.blacklist {
             let button = ActionButton::new(
@@ -3357,9 +3343,7 @@ fn build_preferences(state: &Shared, page: usize) {
                 &format!("Remove: {b}"),
                 rect(8.0, y, 700.0, 28.0),
             );
-            {
-                body.addSubview(&button);
-            }
+            body.addSubview(&button);
             y -= 34.0;
         }
     }
@@ -3389,9 +3373,7 @@ fn build_preferences(state: &Shared, page: usize) {
             ),
         ] {
             let b = ActionButton::new(state, a, &t, rect(8.0, y, 700.0, 32.0));
-            {
-                body.addSubview(&b);
-            }
+            body.addSubview(&b);
             y -= 42.0;
         }
         let t = label(
@@ -3399,9 +3381,7 @@ fn build_preferences(state: &Shared, page: usize) {
             rect(8.0, y - 72.0, 730.0, 84.0),
             13.0,
         );
-        {
-            body.addSubview(&t);
-        }
+        body.addSubview(&t);
         y -= 90.0;
     }
     if page == 7 {
@@ -3410,9 +3390,7 @@ fn build_preferences(state: &Shared, page: usize) {
             rect(8.0, y - 30.0, 730.0, 60.0),
             13.0,
         );
-        {
-            body.addSubview(&t);
-        }
+        body.addSubview(&t);
         let check = ActionButton::new(
             state,
             Action::CheckUpdates,
@@ -3428,9 +3406,7 @@ fn build_preferences(state: &Shared, page: usize) {
             "Reset preferences (retains login and policies)",
             rect(8.0, y, 520.0, 32.0),
         );
-        {
-            body.addSubview(&b);
-        }
+        body.addSubview(&b);
     }
     if page == 9 {
         let t = label(
@@ -3441,9 +3417,7 @@ fn build_preferences(state: &Shared, page: usize) {
             rect(8.0, y - 90.0, 730.0, 120.0),
             13.0,
         );
-        {
-            body.addSubview(&t);
-        }
+        body.addSubview(&t);
         y -= 140.0;
         let b = ActionButton::new(
             state,
@@ -3451,16 +3425,12 @@ fn build_preferences(state: &Shared, page: usize) {
             "Save diagnostics",
             rect(8.0, y, 240.0, 32.0),
         );
-        {
-            body.addSubview(&b);
-        }
+        body.addSubview(&b);
     }
     let error = state.borrow().error.clone();
     if !error.is_empty() {
         let t = label(&error, rect(8.0, 5.0, 730.0, 50.0), 11.0);
-        {
-            body.addSubview(&t);
-        }
+        body.addSubview(&t);
     }
     let _ = y;
     body.scrollPoint(NSPoint::new(0.0, content_height));
@@ -3522,18 +3492,14 @@ fn build_start(state: &Shared, d: u32) {
         search.setAction(Some(sel!(startSearch:)));
         search.setDelegate(Some(ProtocolObject::from_ref(state.borrow().delegate())));
     }
-    {
-        root.addSubview(&search);
-    }
+    root.addSubview(&search);
     let scroll =
         NSScrollView::initWithFrame(NSScrollView::alloc(m), rect(8.0, 8.0, w - 16.0, h - 58.0));
     scroll.setHasVerticalScroller(true);
     scroll.setDrawsBackground(false);
     let body = NSView::initWithFrame(NSView::alloc(m), rect(0.0, 0.0, w - 32.0, h - 58.0));
     scroll.setDocumentView(Some(&body));
-    {
-        root.addSubview(&scroll);
-    }
+    root.addSubview(&scroll);
     if state.borrow().gui_smoke.is_none() {
         p.makeKeyAndOrderFront(None);
     }
@@ -3572,59 +3538,57 @@ fn refresh_catalog(state: &Shared) {
     });
 }
 fn search_start(state: &Shared) {
-    enum Row {
+    enum Row<'a> {
         Heading(&'static str),
-        App(Application),
+        App(&'a Application),
     }
-    let values = {
-        let s = state.borrow();
-        let Some(m) = &s.start else { return };
+    let (q, body, purpose, apps, config) = {
+        let mut s = state.borrow_mut();
+        let Some(m) = &mut s.start else { return };
         let text = m.search.stringValue();
         if native_text_matches(&text, &[&m.query]) {
             return;
         }
-        let q = text.to_string();
-        let mut rows = vec![];
-        if q.is_empty() && m.purpose == PickerPurpose::Launch {
-            rows.push(Row::Heading("Pinned"));
-            for pin in &s.config.pins {
-                if let Some(a) = s.apps.iter().find(|a| a.bundle == pin.bundle) {
-                    rows.push(Row::App(a.clone()));
-                }
-            }
-            rows.push(Row::Heading("Recently Used"));
-            for bundle in &s.config.recent {
-                if let Some(a) = s.apps.iter().find(|a| a.bundle == *bundle) {
-                    rows.push(Row::App(a.clone()));
-                }
-            }
-            rows.push(Row::Heading("All Applications"));
-        }
-        let query = q.to_lowercase();
-        for a in &s.apps {
-            if m.purpose == PickerPurpose::AppOrder && s.config.app_order.contains(&a.bundle) {
-                continue;
-            }
-            if query.is_empty() || a.name.to_lowercase().contains(&query) {
-                rows.push(Row::App(a.clone()));
-            }
-        }
+        m.choices.clear();
         (
-            q,
+            text.to_string(),
             m.body.clone(),
-            rows,
-            s.config.start_scale,
-            s.config.start_font,
             m.purpose,
+            s.apps.clone(),
+            s.config.clone(),
         )
     };
-    let (q, body, rows, scale, font, purpose) = values;
+    let mut rows = vec![];
+    if q.is_empty() && purpose == PickerPurpose::Launch {
+        rows.push(Row::Heading("Pinned"));
+        for pin in &config.pins {
+            if let Some(a) = apps.iter().find(|a| a.bundle == pin.bundle) {
+                rows.push(Row::App(a));
+            }
+        }
+        rows.push(Row::Heading("Recently Used"));
+        for bundle in &config.recent {
+            if let Some(a) = apps.iter().find(|a| a.bundle == *bundle) {
+                rows.push(Row::App(a));
+            }
+        }
+        rows.push(Row::Heading("All Applications"));
+    }
+    let query = q.to_lowercase();
+    for a in apps.iter() {
+        if purpose == PickerPurpose::AppOrder && config.app_order.contains(&a.bundle) {
+            continue;
+        }
+        if query.is_empty() || a.name.to_lowercase().contains(&query) {
+            rows.push(Row::App(a));
+        }
+    }
     clear(&body);
-    let rowh = 32.0 * scale / 100.0;
+    let rowh = 32.0 * config.start_scale / 100.0;
     let ch = (rows.len() as f64 * rowh + 12.0).max(480.0);
     let width = body.frame().size.width;
     body.setFrameSize(NSSize::new(width, ch));
-    let row_font = NSFont::systemFontOfSize(font);
+    let row_font = NSFont::systemFontOfSize(config.start_font);
     let mut y = ch - rowh;
     let mut choices = Vec::with_capacity(rows.len());
     for row in rows {
@@ -3644,22 +3608,22 @@ fn search_start(state: &Shared) {
                 );
                 b.setFont(Some(&row_font));
                 b.ivars().start_index.set(Some(choices.len()));
-                choices.push(b.ivars().action.clone());
                 b.setAlignment(NSTextAlignment::Left);
                 if let Some(i) = icon(state, &a.bundle, &a.path) {
                     b.setImage(Some(&i));
                     b.setImagePosition(NSCellImagePosition::ImageLeft);
                 }
-                {
-                    body.addSubview(&b);
-                }
+                body.addSubview(&b);
+                choices.push(b);
             }
             Row::Heading(name) => {
-                let t = label(name, rect(8.0, y + 4.0, width - 16.0, rowh - 8.0), font);
-                t.setFont(Some(&NSFont::boldSystemFontOfSize(font)));
-                {
-                    body.addSubview(&t);
-                }
+                let t = label(
+                    name,
+                    rect(8.0, y + 4.0, width - 16.0, rowh - 8.0),
+                    config.start_font,
+                );
+                t.setFont(Some(&NSFont::boldSystemFontOfSize(config.start_font)));
+                body.addSubview(&t);
             }
         }
         y -= rowh;
@@ -3677,7 +3641,8 @@ fn activate_start_selection(state: &Shared) {
         .borrow()
         .start
         .as_ref()
-        .and_then(|m| m.choices.get(m.selected).cloned());
+        .and_then(|m| m.choices.get(m.selected))
+        .map(|b| b.ivars().action.clone());
     if let Some(action) = choice {
         dispatch(state, action);
     }
@@ -3810,7 +3775,7 @@ fn run_mode(
         preview_until: None,
         tx,
         rx,
-        apps: vec![],
+        apps: Rc::default(),
         apps_rx,
         delegate: None,
         status: None,

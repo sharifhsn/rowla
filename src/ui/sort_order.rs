@@ -82,7 +82,8 @@ pub(super) fn edit(state: &Shared, edit: Edit) {
             - p.body.visibleRect().origin.y
             - p.body.visibleRect().size.height
     });
-    let mut order = s.config.app_order.clone();
+    let mut config = s.config.as_ref().clone();
+    let order = &mut config.app_order;
     let mut message = None;
     match edit {
         Edit::Add(bundle) => {
@@ -126,7 +127,7 @@ pub(super) fn edit(state: &Shared, edit: Edit) {
         }
         Edit::Dock => {
             if let Some(imported) = dock.filter(|apps| !apps.is_empty()) {
-                order = imported;
+                *order = imported;
             } else {
                 message = Some(
                     "No applications could be read from the Dock. Your order was kept.".into(),
@@ -135,8 +136,6 @@ pub(super) fn edit(state: &Shared, edit: Edit) {
         }
     }
     order.truncate(crate::window_order::MAX_APPS);
-    let mut config = s.config.as_ref().clone();
-    config.app_order = order;
     config.app_order_initialized = true;
     config.normalize();
     // Publish the preference change in memory only after the atomic save succeeds.

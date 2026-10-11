@@ -946,15 +946,17 @@ fn check_start_search(state: &Shared) -> serde_json::Value {
     let saved = {
         let mut s = state.borrow_mut();
         let saved = (s.config.clone(), s.apps.clone());
-        s.apps = ["Éditor", "Terminal", "東京"]
-            .iter()
-            .enumerate()
-            .map(|(i, name)| Application {
-                name: (*name).into(),
-                bundle: format!("qa.search.{i}"),
-                path: String::new(),
-            })
-            .collect();
+        s.apps = Rc::new(
+            ["Éditor", "Terminal", "東京"]
+                .iter()
+                .enumerate()
+                .map(|(i, name)| Application {
+                    name: (*name).into(),
+                    bundle: format!("qa.search.{i}"),
+                    path: String::new(),
+                })
+                .collect(),
+        );
         s.config_mut().pins = vec![crate::config::Pin {
             bundle: "qa.search.1".into(),
             action: "launchOrActivateApp".into(),
@@ -1007,7 +1009,7 @@ fn check_start_search(state: &Shared) -> serde_json::Value {
         let actual: Vec<_> = menu
             .choices
             .iter()
-            .filter_map(|action| match action {
+            .filter_map(|button| match &button.ivars().action {
                 Action::Pin(bundle, _)
                 | Action::Blacklist(bundle)
                 | Action::AppendOrderApp(bundle) => Some(bundle.as_str()),
