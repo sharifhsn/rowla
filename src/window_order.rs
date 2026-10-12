@@ -128,42 +128,31 @@ pub(crate) fn sort<K: Ord>(
     badge: impl Fn(&Window) -> K,
 ) {
     let positions: HashMap<_, _> = order.iter().enumerate().map(|(i, id)| (*id, i)).collect();
-    let mut tasks: Vec<_> = windows
-        .iter()
-        .enumerate()
-        .map(|(index, w)| {
-            (
-                (
-                    0,
-                    badge(w),
-                    w.subordinate,
-                    Reverse(w.focused),
-                    Reverse(activity.recent.get(&w.id).map(|(_, time)| *time)),
-                    positions.get(&w.id).copied().unwrap_or(order.len() + index),
-                ),
-                w,
-            )
-        })
-        .collect();
-    drop(positions);
+    let mut tasks: Vec<_> = windows.iter().collect();
     // Discover unconfigured applications in current strip order, retaining their
     // position relative to one another rather than imposing a surprise alphabet.
-    tasks.sort_unstable_by_key(|(key, _)| key.5);
+    tasks.sort_by_key(|w| positions.get(&w.id).copied().unwrap_or(usize::MAX));
+    drop(positions);
     let mut apps: HashMap<_, _> = configured
         .iter()
         .enumerate()
         .map(|(i, bundle)| (AppKey::Bundle(bundle.as_str()), i))
         .collect();
-    for (key, w) in &mut tasks {
+    for w in &tasks {
         let next = apps.len();
-        key.0 = *apps.entry(app_key(w)).or_insert(next);
+        apps.entry(app_key(w)).or_insert(next);
     }
-    drop(apps);
-    // Window IDs have unique strip positions. The final position breaks ties,
-    // preserving equal-priority order without another key or stable-sort buffer.
-    tasks.sort_unstable_by(|(a, _), (b, _)| a.cmp(b));
+    tasks.sort_by_cached_key(|w| {
+        (
+            apps[&app_key(w)],
+            badge(w),
+            w.subordinate,
+            Reverse(w.focused),
+            Reverse(activity.recent.get(&w.id).map(|(_, time)| *time)),
+        )
+    });
     order.clear();
-    order.extend(tasks.iter().map(|(_, w)| w.id));
+    order.extend(tasks.iter().map(|w| w.id));
 }
 
 #[cfg(test)]
