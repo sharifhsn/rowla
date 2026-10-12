@@ -390,7 +390,7 @@ fn check_native_tab_order(state: &Shared) -> serde_json::Value {
 }
 
 fn check_chrome_profiles(state: &Shared) -> serde_json::Value {
-    use crate::chrome_profiles::{AVATAR_SIDE, Browser, Catalog, Profile};
+    use crate::chrome_profiles::{AVATAR_SIDE, Browser, Catalog, Mode, Profile};
     let saved = {
         let mut s = state.borrow_mut();
         (
@@ -414,6 +414,13 @@ fn check_chrome_profiles(state: &Shared) -> serde_json::Value {
         })
     };
     let cache_lifecycle = {
+        let badge = |cache: &mut chrome_profiles::Service, bundle: &str, title: &str| {
+            let (image, identity) = cache.badge(bundle, title).unwrap();
+            let chrome_profiles::Identity::Profile(profile) = identity else {
+                panic!("Expected a matched profile");
+            };
+            (image, profile)
+        };
         let cases = [
             (
                 Browser::Stable,
@@ -447,7 +454,7 @@ fn check_chrome_profiles(state: &Shared) -> serde_json::Value {
         cache.install(catalogs.clone());
         let originals: Vec<_> = cases
             .iter()
-            .map(|(_, bundle, title)| cache.badge(bundle, title).unwrap())
+            .map(|(_, bundle, title)| badge(&mut cache, bundle, title))
             .collect();
         let separate = originals.iter().enumerate().all(|(i, (image, profile))| {
             profile.name == "Alex"
@@ -461,13 +468,13 @@ fn check_chrome_profiles(state: &Shared) -> serde_json::Value {
             .iter()
             .zip(&originals)
             .all(|((_, bundle, title), (image, profile))| {
-                let (next_image, next_profile) = cache.badge(bundle, title).unwrap();
+                let (next_image, next_profile) = badge(&mut cache, bundle, title);
                 std::ptr::eq(&**image, &*next_image)
                     && std::sync::Arc::ptr_eq(profile, &next_profile)
             });
         std::sync::Arc::make_mut(&mut catalogs[0].profiles[0]).color ^= 1;
         cache.install(catalogs);
-        let updated = cache.badge(cases[3].1, cases[3].2).unwrap();
+        let updated = badge(&mut cache, cases[3].1, cases[3].2);
         let replaced = !std::ptr::eq(&*updated.0, &*originals[3].0);
         let profile = std::sync::Arc::downgrade(&originals[0].1);
         cache.install(vec![]);
@@ -479,13 +486,61 @@ fn check_chrome_profiles(state: &Shared) -> serde_json::Value {
             && cache.diagnostics()["cached_badges"] == 0
             && profile.upgrade().is_none()
     };
+    let mode_cache = {
+        let mut cache = chrome_profiles::Service::default();
+        let mut shared = true;
+        for (suffix, mode) in [
+            (" (Incognito)", Mode::Incognito),
+            (" (Guest)", Mode::Guest),
+            (" (Isolated)", Mode::Isolated),
+            (" - Unknown", Mode::Unknown),
+        ] {
+            let mut first: Option<Retained<NSImage>> = None;
+            for (bundle, name) in [
+                ("com.google.Chrome", "Chrome"),
+                ("com.google.Chrome.beta", "Chrome Beta"),
+                ("com.google.Chrome.dev", "Chrome Dev"),
+                ("com.google.Chrome.canary", "Chrome Canary"),
+            ] {
+                let title = format!("QA - Google {name}{suffix}");
+                let (image, identity) = cache.badge(bundle, &title).unwrap();
+                shared &=
+                    matches!(identity, chrome_profiles::Identity::Mode(actual) if actual == mode);
+                if let Some(first) = &first {
+                    shared &= std::ptr::eq(&*image, &**first);
+                } else {
+                    first = Some(image);
+                }
+            }
+        }
+        cache.install(vec![Catalog {
+            browser: Browser::Stable,
+            profiles: vec![
+                profile("Default", "Alex", 0xff3478bc, false),
+                profile("Profile 1", "Alex", 0xff3478bc, false),
+            ],
+        }]);
+        shared &= matches!(
+            cache
+                .badge("com.google.Chrome", "QA - Google Chrome - Alex")
+                .unwrap()
+                .1,
+            chrome_profiles::Identity::Mode(Mode::Unknown)
+        );
+        shared &= cache
+            .badge("org.mozilla.firefox", "QA (Incognito)")
+            .is_none();
+        let bounded = cache.diagnostics()["mode_badges"] == 4;
+        let released = cache.poll(&[], true) && cache.diagnostics()["mode_badges"] == 0;
+        shared && bounded && released
+    };
     {
         let mut s = state.borrow_mut();
         s.config_mut().chrome_profile_badges = true;
         s.config_mut().compact_related_windows = false;
         s.config_mut().show_titles = true;
         s.config_mut().scale = 100.0;
-        s.config_mut().max_width = 235.0;
+        s.config_mut().max_width = 120.0;
         s.config_mut().main_only = false;
         s.config_mut().blacklist.clear();
         s.config_mut().hidden_displays.clear();
@@ -499,12 +554,17 @@ fn check_chrome_profiles(state: &Shared) -> serde_json::Value {
                 profile("Profile 2", "School", 0xff56843d, false),
             ],
         }]);
-        Rc::make_mut(&mut s.snapshot).windows = (1..=6)
+        Rc::make_mut(&mut s.snapshot).windows = (1..=12)
             .map(|id| Window {
                 id,
                 pid: 1,
                 app: "Google Chrome".into(),
-                bundle: "com.google.Chrome".into(),
+                bundle: if id == 12 {
+                    "org.mozilla.firefox"
+                } else {
+                    "com.google.Chrome"
+                }
+                .into(),
                 path: "/Applications/Google Chrome.app".into(),
                 title: match id {
                     1 => "Home - Google Chrome - Alex",
@@ -512,7 +572,13 @@ fn check_chrome_profiles(state: &Shared) -> serde_json::Value {
                     3 => "Minimized - Google Chrome - Alex",
                     4 => "School - Google Chrome - School",
                     5 => "Private - Google Chrome (Incognito)",
-                    _ => "Unknown - Google Chrome - Other",
+                    6 => "Unknown - Google Chrome - Other",
+                    7 => "Guest - Google Chrome (Guest)",
+                    8 => "Managed - Google Chrome (Isolated)",
+                    9 => "Unnamed profile - Google Chrome",
+                    10 => "Dialog (Incognito)",
+                    11 => "",
+                    _ => "Other browser",
                 }
                 .into(),
                 minimized: id == 3,
@@ -522,12 +588,12 @@ fn check_chrome_profiles(state: &Shared) -> serde_json::Value {
                 ..Window::default()
             })
             .collect();
-        s.order = (1..=6).collect();
+        s.order = (1..=12).collect();
     }
     render(state);
     let buttons = || {
         let s = state.borrow();
-        (1..=6)
+        (1..=12)
             .map(|id| s.bars[0].buttons[&Action::Window(id)].clone())
             .collect::<Vec<_>>()
     };
@@ -539,8 +605,8 @@ fn check_chrome_profiles(state: &Shared) -> serde_json::Value {
             .as_ref()
             .map(|i| std::ptr::from_ref(&**i))
     };
-    let mapped = bs[..4].iter().all(|b| image(b).is_some())
-        && bs[4..].iter().all(|b| image(b).is_none())
+    let mapped = bs[..11].iter().all(|b| image(b).is_some())
+        && image(&bs[11]).is_none()
         && image(&bs[0]) == image(&bs[2])
         && image(&bs[0]) != image(&bs[1])
         && bs[1]
@@ -548,6 +614,23 @@ fn check_chrome_profiles(state: &Shared) -> serde_json::Value {
             .unwrap()
             .to_string()
             .contains("Chrome profile: Alex (Work)");
+    let modes = [
+        (4, "Chrome: Incognito"),
+        (6, "Chrome: Guest"),
+        (7, "Chrome: Isolated mode"),
+        (5, "Chrome: Profile unavailable"),
+        (8, "Chrome: Profile unavailable"),
+        (9, "Chrome: Profile unavailable"),
+        (10, "Chrome: Profile unavailable"),
+    ]
+    .iter()
+    .all(|(index, label)| {
+        let tooltip = bs[*index].toolTip().unwrap().to_string();
+        tooltip.contains(label) && !tooltip.contains("Chrome profile:")
+    }) && image(&bs[5]) == image(&bs[8])
+        && image(&bs[5]) == image(&bs[9])
+        && image(&bs[5]) == image(&bs[10])
+        && image(&bs[4]) != image(&bs[6]);
     let created = state.borrow().performance.buttons_created;
     for _ in 0..100 {
         render(state);
@@ -557,6 +640,19 @@ fn check_chrome_profiles(state: &Shared) -> serde_json::Value {
             .iter()
             .zip(&bs)
             .all(|(a, b)| std::ptr::eq(&**a, &**b) && image(a) == image(b));
+    let mut transitions = true;
+    for (title, source) in [
+        ("Private - Google Chrome (Incognito)", 4),
+        ("Guest - Google Chrome (Guest)", 6),
+        ("Managed - Google Chrome (Isolated)", 7),
+        ("Unknown - Google Chrome - Other", 5),
+        ("Home - Google Chrome - Alex", 2),
+    ] {
+        Rc::make_mut(&mut state.borrow_mut().snapshot).windows[0].title = title.into();
+        render(state);
+        transitions &=
+            image(&buttons()[0]) == image(&bs[source]) && std::ptr::eq(&*buttons()[0], &*bs[0]);
+    }
     let bounds_ok = |b: &ActionButton| {
         chrome_profiles::frame(b).is_some_and(|f| {
             f.origin.x >= 0.0
@@ -566,7 +662,11 @@ fn check_chrome_profiles(state: &Shared) -> serde_json::Value {
                 && f.size.width <= 12.0
         })
     };
-    let bounds = bs[..4].iter().all(|b| bounds_ok(b));
+    let bounds = bs[..11].iter().all(|b| bounds_ok(b));
+    let saved_icon = bs[0].image();
+    bs[0].setImage(None);
+    let missing_icon = bounds_ok(&bs[0]);
+    bs[0].setImage(saved_icon.as_deref());
     let root = state.borrow().bars[0].root.clone();
     let panel = state.borrow().bars[0].panel.clone();
     let f = chrome_profiles::frame(&bs[0]).unwrap();
@@ -588,7 +688,7 @@ fn check_chrome_profiles(state: &Shared) -> serde_json::Value {
     render(state);
     let scaled_height = state.borrow().bars[0].panel.frame().size.height;
     // AppKit rounds window frames to display pixels at fractional scales.
-    let narrow = buttons()[..4].iter().all(|b| bounds_ok(b)) && (scaled_height - 19.2).abs() < 1.0;
+    let narrow = buttons()[..11].iter().all(|b| bounds_ok(b)) && (scaled_height - 19.2).abs() < 1.0;
     state.borrow_mut().config_mut().chrome_profile_badges = false;
     render(state);
     let disabled = buttons().iter().all(|b| image(b).is_none());
@@ -597,8 +697,10 @@ fn check_chrome_profiles(state: &Shared) -> serde_json::Value {
         (s.config, s.snapshot, s.order, s.profile_badges) = saved;
     }
     render(state);
-    serde_json::json!({"passed":cache_lifecycle&&mapped&&reused&&bounds&&hit&&close_target&&screenshot&&narrow&&disabled,
+    serde_json::json!({"passed":cache_lifecycle&&mode_cache&&mapped&&modes&&transitions&&reused&&bounds&&missing_icon&&hit&&close_target&&screenshot&&narrow&&disabled,
         "cache_refresh_and_release":cache_lifecycle,
+        "bounded_shared_mode_badges":mode_cache,"private_and_unknown_modes":modes,
+        "mode_transitions":transitions,"missing_app_icon":missing_icon,
         "profile_mapping":mapped,"shared_images_and_controls":reused,"badge_bounds":bounds,
         "badge_hit_target":hit,"hover_close_target":close_target,"synthetic_screenshot":screenshot,
         "icon_only_scaled_bounds":narrow,"scaled_panel_height":scaled_height,"disabled_clears_images":disabled})

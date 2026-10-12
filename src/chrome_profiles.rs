@@ -14,6 +14,24 @@ pub(crate) const MAX_PROFILES: usize = 32;
 pub(crate) const MAX_STATE_BYTES: u64 = 2 * 1024 * 1024;
 pub(crate) const AVATAR_SIDE: usize = 32;
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Mode {
+    Incognito,
+    Guest,
+    Isolated,
+    Unknown,
+}
+impl Mode {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Incognito => "Incognito",
+            Self::Guest => "Guest",
+            Self::Isolated => "Isolated mode",
+            Self::Unknown => "Profile unavailable",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(crate) enum Browser {
     Stable,
@@ -56,6 +74,21 @@ impl Browser {
             Self::Canary => " - Google Chrome Canary",
         }
     }
+    pub(crate) fn mode(self, title: &str) -> Option<Mode> {
+        // Match Chrome's final accessibility annotation, not words in page titles.
+        [
+            (" (Incognito)", Mode::Incognito),
+            (" (Guest)", Mode::Guest),
+            (" (Isolated)", Mode::Isolated),
+        ]
+        .into_iter()
+        .find_map(|(suffix, mode)| {
+            title
+                .strip_suffix(suffix)
+                .filter(|title| title.ends_with(self.suffix()))
+                .map(|_| mode)
+        })
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -74,6 +107,9 @@ pub(crate) struct Catalog {
 }
 impl Catalog {
     pub(crate) fn profile_for_title(&self, title: &str) -> Option<&Arc<Profile>> {
+        if self.browser.mode(title).is_some() {
+            return None;
+        }
         let name = title
             .rsplit_once(self.browser.separator())
             .map(|(_, name)| name);
@@ -83,7 +119,7 @@ impl Catalog {
             return first.filter(|_| matches.next().is_none());
         }
         // Chrome omits the profile suffix when it has only one profile.
-        // Incognito and Guest add their own suffix and cannot match this path.
+        // Private modes cannot establish an account identity.
         (self.profiles.len() == 1 && title.ends_with(self.browser.suffix()))
             .then(|| &self.profiles[0])
     }
@@ -196,7 +232,7 @@ pub(crate) fn parse(browser: Browser, bytes: &[u8]) -> Option<Catalog> {
     // Reject invalid identities rather than infer the sole remaining profile.
     if state.profile.info_cache.iter().any(|(folder, p)| {
         !component(folder)
-            || p.local().is_empty()
+            || p.local().trim().is_empty()
             || [p.local(), p.gaia()]
                 .iter()
                 .any(|n| n.len() > 512 || n.contains(['\n', '\r', '\0']))
@@ -284,6 +320,51 @@ mod tests {
                 .is_none()
         );
         assert!(c.profile_for_title("Dialog").is_none());
+    }
+    #[test]
+    fn modes_use_final_channel_annotations_without_guessing_accounts() {
+        assert_eq!(Mode::Unknown.label(), "Profile unavailable");
+        for browser in [
+            Browser::Stable,
+            Browser::Beta,
+            Browser::Dev,
+            Browser::Canary,
+        ] {
+            for (suffix, mode) in [
+                (" (Incognito)", Mode::Incognito),
+                (" (Guest)", Mode::Guest),
+                (" (Isolated)", Mode::Isolated),
+            ] {
+                let title = format!("Page{}{suffix}", browser.suffix());
+                assert_eq!(browser.mode(&title), Some(mode));
+                assert!(!mode.label().is_empty());
+                let mut c = catalog(serde_json::json!({"Default":{"name":"Alex"}}));
+                c.browser = browser;
+                assert!(c.profile_for_title(&title).is_none());
+            }
+            for title in [
+                "",
+                "Dialog (Incognito)",
+                "Page (Guest) - Google Chrome - Alex",
+                "Page - Google Chrome - Alex (Incognito)",
+                "Page - Google Chrome - Incognito",
+            ] {
+                assert_eq!(browser.mode(title), None);
+            }
+        }
+        assert_eq!(Browser::Beta.mode("Page - Google Chrome (Incognito)"), None);
+        let c = catalog(serde_json::json!({"Default":{"name":"Alex (Incognito)"}}));
+        assert!(
+            c.profile_for_title("Page - Google Chrome - Alex (Incognito)")
+                .is_some()
+        );
+        assert!(
+            parse(
+                Browser::Stable,
+                br#"{"profile":{"info_cache":{"Default":{"name":"  "}}}}"#
+            )
+            .is_none()
+        );
     }
     #[test]
     fn identity_paths_and_map_size_are_bounded() {
