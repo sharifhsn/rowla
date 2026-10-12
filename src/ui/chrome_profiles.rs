@@ -1,6 +1,8 @@
 //! Shared profile badges. File reads and PNG decoding stay off the UI thread.
 use super::*;
-use crate::chrome_profiles::{AVATAR_SIDE, Browser, Browsers, Catalog, Mode, Profile};
+use crate::chrome_profiles::{
+    AVATAR_SIDE, Browser, Browsers, Catalog, MAX_PROFILES, Mode, Profile,
+};
 use block2::RcBlock;
 use objc2_core_foundation::CFData;
 use objc2_core_graphics::{
@@ -110,10 +112,9 @@ impl Service {
             return Some(self.mode_badge(mode));
         }
         let profile = self
-            .catalogs
-            .iter()
-            .find(|c| c.browser == browser)
-            .and_then(|c| c.profile_for_title(title));
+            .catalog(browser)
+            .and_then(|c| c.profile_for_title(title))
+            .cloned();
         let Some(profile) = profile else {
             return Some(self.mode_badge(Mode::Unknown));
         };
@@ -129,16 +130,30 @@ impl Service {
                 images.reserve_exact(1);
                 images.push(Cached {
                     source: profile.clone(),
-                    image: make_badge(profile),
+                    image: make_badge(&profile),
                 });
                 index
             });
         let cached = &images[index];
-        Some((cached.image.clone(), Identity::Profile(profile.clone())))
+        Some((cached.image.clone(), Identity::Profile(profile)))
     }
     fn mode_badge(&mut self, mode: Mode) -> (Retained<NSImage>, Identity) {
         let image = self.mode_images[mode as usize].get_or_insert_with(|| make_mode_badge(mode));
         (image.clone(), Identity::Mode(mode))
+    }
+    pub(super) fn group_key(&self, bundle: &str, title: &str) -> Option<u8> {
+        let browser = Browser::for_bundle(bundle)?;
+        Some(
+            self.catalog(browser)
+                .and_then(|c| c.profile_index_for_title(title))
+                .map_or_else(
+                    || MAX_PROFILES as u8 + browser.mode(title).unwrap_or(Mode::Unknown) as u8,
+                    |index| index as u8,
+                ),
+        )
+    }
+    fn catalog(&self, browser: Browser) -> Option<&Catalog> {
+        self.catalogs.iter().find(|c| c.browser == browser)
     }
 }
 fn make_mode_badge(mode: Mode) -> Retained<NSImage> {

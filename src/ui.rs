@@ -1179,8 +1179,8 @@ fn apply_snapshot(s: &mut State, snapshot: Snapshot) -> bool {
     if changed {
         s.hidden_now.clear();
     }
-    s.activity.observe(&snapshot.windows);
     let alive: HashSet<u32> = snapshot.windows.iter().map(|w| w.id).collect();
+    s.activity.observe(&snapshot.windows, &alive);
     let (hover_invalid, preview_invalid) = preview_lifecycle::invalid_targets(
         s.hover.map(|h| h.0),
         s.preview_id,
@@ -1473,7 +1473,7 @@ fn render_with_frames(state: &Shared, frames: Vec<(u32, NSRect)>, render_started
                 && !(c.discord_hidden && w.bundle == "com.hnc.Discord" && w.hidden)
         })
         .collect();
-    eligible.sort_by_cached_key(|w| positions.get(&w.id).copied().unwrap_or(usize::MAX));
+    eligible.sort_by_key(|w| positions.get(&w.id).copied().unwrap_or(usize::MAX));
     let main_id = frames.first().map(|s| s.0).unwrap_or(0);
     let top = frames
         .first()
@@ -1536,7 +1536,7 @@ fn render_with_frames(state: &Shared, frames: Vec<(u32, NSRect)>, render_started
                 let next = apps.len();
                 apps.entry(w.bundle.as_str()).or_insert(next);
             }
-            tasks.sort_by_cached_key(|w| apps[w.bundle.as_str()]);
+            tasks.sort_by_key(|w| apps[w.bundle.as_str()]);
         }
         let mut groups = if c.compact_related_windows {
             crate::related_windows::groups(&tasks)

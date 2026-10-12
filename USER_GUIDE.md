@@ -44,7 +44,7 @@ Keep Gatekeeper and SIP enabled.
 - Press **⌘Q** over a window button, bubble, or thumbnail to quit its application.
 - Select the small **×** on a thumbnail to close its window.
 - Use the **Sort** button immediately after Start to apply your preferred application order.
-- Use Preferences → Sort to change the application order. Recent main windows come before popups in each application.
+- Use Preferences → Sort to change the application order. Matching Chrome badges stay together. Each group has recent main windows, then popups.
 - Drag window buttons or pinned icons to change their order.
 - Open **Start** to search for installed applications. Use the arrow keys and Return, or select an application.
 - Select the Rowla menu-bar icon to open Preferences or quit Rowla.

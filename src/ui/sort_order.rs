@@ -41,9 +41,15 @@ pub(super) fn apply(state: &Shared) {
             snapshot,
             config,
             activity,
+            profile_badges,
             ..
         } = &mut *s;
-        crate::window_order::sort(order, &snapshot.windows, &config.app_order, activity);
+        crate::window_order::sort(order, &snapshot.windows, &config.app_order, activity, |w| {
+            config
+                .chrome_profile_badges
+                .then(|| profile_badges.group_key(&w.bundle, &w.title))
+                .flatten()
+        });
         s.dirty = true;
     }
     render(state);
@@ -163,7 +169,7 @@ pub(super) fn edit(state: &Shared, edit: Edit) {
 
 pub(super) fn build_editor(state: &Shared, body: &NSView, c: &Config, mut y: f64) {
     let text = label(
-        "Main windows by recent activity, then dialogs and utility windows.",
+        "Chrome badges stay together. Each group has recent main windows, then popups.",
         rect(8.0, y, 730.0, 24.0),
         13.0,
     );
@@ -249,22 +255,22 @@ pub(super) fn build_editor(state: &Shared, body: &NSView, c: &Config, mut y: f64
                 true,
             ),
         ] {
+            let description = NSString::from_str(&description);
             let b = ActionButton::new(state, action, "", rect(x, y + 2.0, 28.0, 28.0));
             b.setBordered(false);
             b.setEnabled(enabled);
             b.setImage(
                 NSImage::imageWithSystemSymbolName_accessibilityDescription(
                     &NSString::from_str(symbol),
-                    Some(&NSString::from_str(&description)),
+                    Some(&description),
                 )
                 .as_deref(),
             );
-            b.setToolTip(Some(&NSString::from_str(&description)));
+            b.setToolTip(Some(&description));
             // SAFETY: this AppKit button supports the accessibility label setter;
             // the NSString argument is retained for the duration of the call.
             unsafe {
-                let _: () =
-                    msg_send![&*b, setAccessibilityLabel: &*NSString::from_str(&description)];
+                let _: () = msg_send![&*b, setAccessibilityLabel: &*description];
             }
             body.addSubview(&b);
         }

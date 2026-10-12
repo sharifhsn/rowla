@@ -107,6 +107,10 @@ pub(crate) struct Catalog {
 }
 impl Catalog {
     pub(crate) fn profile_for_title(&self, title: &str) -> Option<&Arc<Profile>> {
+        self.profile_index_for_title(title)
+            .map(|index| &self.profiles[index])
+    }
+    pub(crate) fn profile_index_for_title(&self, title: &str) -> Option<usize> {
         if self.browser.mode(title).is_some() {
             return None;
         }
@@ -114,14 +118,19 @@ impl Catalog {
             .rsplit_once(self.browser.separator())
             .map(|(_, name)| name);
         if let Some(name) = name {
-            let mut matches = self.profiles.iter().filter(|p| p.name == name);
+            let mut matches = self
+                .profiles
+                .iter()
+                .enumerate()
+                .filter(|(_, p)| p.name == name);
             let first = matches.next();
-            return first.filter(|_| matches.next().is_none());
+            return first
+                .filter(|_| matches.next().is_none())
+                .map(|(index, _)| index);
         }
         // Chrome omits the profile suffix when it has only one profile.
         // Private modes cannot establish an account identity.
-        (self.profiles.len() == 1 && title.ends_with(self.browser.suffix()))
-            .then(|| &self.profiles[0])
+        (self.profiles.len() == 1 && title.ends_with(self.browser.suffix())).then_some(0)
     }
 }
 

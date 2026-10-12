@@ -30,7 +30,7 @@ Browser content tabs remain under the browser's control. Rowla does not provide 
 
 | Capability | Access | Behavior and limits |
 | --- | --- | --- |
-| Configured application order | Sort, immediately after Start | Applies saved app precedence when you click. Within each app, recent main windows precede dialogs and utility windows |
+| Configured application order | Sort, immediately after Start | Applies saved app precedence when you click. Matching Chrome badges stay together. Each group has recent main windows, then dialogs and utility windows |
 | Edit Sort order | Preferences → Sort, or right-click Sort | Adds, removes, and moves apps. Can copy the current taskbar order or Dock order |
 | Unlisted apps | Sort | Follow configured apps in their current relative order |
 | Continuous app grouping | Preferences → Taskbar | Keeps an app's buttons together. This option differs from the explicit Sort action |

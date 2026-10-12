@@ -398,6 +398,7 @@ fn check_chrome_profiles(state: &Shared) -> serde_json::Value {
             s.snapshot.clone(),
             s.order.clone(),
             std::mem::take(&mut s.profile_badges),
+            std::mem::take(&mut s.activity),
         )
     };
     let profile = |folder: &str, name: &str, color: u32, picture: bool| {
@@ -653,6 +654,29 @@ fn check_chrome_profiles(state: &Shared) -> serde_json::Value {
         transitions &=
             image(&buttons()[0]) == image(&bs[source]) && std::ptr::eq(&*buttons()[0], &*bs[0]);
     }
+    let initial = vec![11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 12];
+    let expected = [3, 1, 2, 4, 5, 7, 8, 11, 10, 9, 6, 12];
+    let before_sort = {
+        let mut s = state.borrow_mut();
+        s.config_mut().app_order.clear();
+        s.order = initial.clone();
+        (s.snapshot.clone(), s.performance.commands.get())
+    };
+    let mut badge_groups = true;
+    for _ in 0..20 {
+        autoreleasepool(|_| dispatch(state, Action::Sort));
+        badge_groups &= state.borrow().order == expected;
+    }
+    let mut displayed: Vec<_> = buttons()
+        .iter()
+        .enumerate()
+        .map(|(index, button)| (button.frame().origin.x, index as u32 + 1))
+        .collect();
+    displayed.sort_by(|a, b| a.0.total_cmp(&b.0));
+    badge_groups &= displayed.iter().map(|(_, id)| *id).eq(expected)
+        && state.borrow().performance.buttons_created == created
+        && Rc::ptr_eq(&state.borrow().snapshot, &before_sort.0)
+        && state.borrow().performance.commands.get() == before_sort.1;
     let bounds_ok = |b: &ActionButton| {
         chrome_profiles::frame(b).is_some_and(|f| {
             f.origin.x >= 0.0
@@ -692,15 +716,19 @@ fn check_chrome_profiles(state: &Shared) -> serde_json::Value {
     state.borrow_mut().config_mut().chrome_profile_badges = false;
     render(state);
     let disabled = buttons().iter().all(|b| image(b).is_none());
+    state.borrow_mut().order = initial.clone();
+    dispatch(state, Action::Sort);
+    let disabled_sort = state.borrow().order == initial;
     {
         let mut s = state.borrow_mut();
-        (s.config, s.snapshot, s.order, s.profile_badges) = saved;
+        (s.config, s.snapshot, s.order, s.profile_badges, s.activity) = saved;
     }
     render(state);
-    serde_json::json!({"passed":cache_lifecycle&&mode_cache&&mapped&&modes&&transitions&&reused&&bounds&&missing_icon&&hit&&close_target&&screenshot&&narrow&&disabled,
+    serde_json::json!({"passed":cache_lifecycle&&mode_cache&&mapped&&modes&&transitions&&reused&&badge_groups&&bounds&&missing_icon&&hit&&close_target&&screenshot&&narrow&&disabled&&disabled_sort,
         "cache_refresh_and_release":cache_lifecycle,
         "bounded_shared_mode_badges":mode_cache,"private_and_unknown_modes":modes,
         "mode_transitions":transitions,"missing_app_icon":missing_icon,
+        "stable_badge_sort":badge_groups,"disabled_badges_preserve_sort":disabled_sort,
         "profile_mapping":mapped,"shared_images_and_controls":reused,"badge_bounds":bounds,
         "badge_hit_target":hit,"hover_close_target":close_target,"synthetic_screenshot":screenshot,
         "icon_only_scaled_bounds":narrow,"scaled_panel_height":scaled_height,"disabled_clears_images":disabled})
@@ -1511,7 +1539,10 @@ fn check_sort(state: &Shared) -> serde_json::Value {
             let State {
                 activity, snapshot, ..
             } = &mut *s;
-            activity.observe(&snapshot.windows);
+            activity.observe(
+                &snapshot.windows,
+                &snapshot.windows.iter().map(|w| w.id).collect(),
+            );
         }
         s.pending_focus = None;
         s.order = vec![3, 4, 1, 5, 2];
