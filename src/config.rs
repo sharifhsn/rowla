@@ -25,8 +25,6 @@ pub struct Config {
     pub app_order: Vec<String>,
     pub app_order_initialized: bool,
     pub start_action: String,
-    pub scroll_down_hides: bool,
-    pub scroll_up_hides: bool,
     pub middle_closes: bool,
     pub show_hidden: bool,
     pub show_badges: bool,
@@ -48,7 +46,6 @@ pub struct Config {
     pub thumbnail_font: f64,
     pub start_scale: f64,
     pub start_font: f64,
-    pub transparency: f64,
     pub max_width: f64,
     pub show_titles: bool,
     pub thumbnail_titles: bool,
@@ -89,8 +86,6 @@ impl Default for Config {
             app_order: vec![],
             app_order_initialized: false,
             start_action: "menu".into(),
-            scroll_down_hides: true,
-            scroll_up_hides: false,
             middle_closes: true,
             show_hidden: true,
             show_badges: true,
@@ -112,7 +107,6 @@ impl Default for Config {
             thumbnail_font: 13.0,
             start_scale: 100.0,
             start_font: 13.0,
-            transparency: 50.0,
             max_width: 200.0,
             show_titles: true,
             thumbnail_titles: false,
@@ -220,7 +214,6 @@ impl Config {
             (&mut self.thumbnail_font, 13.0, 9.0, 24.0),
             (&mut self.start_scale, 100.0, 60.0, 160.0),
             (&mut self.start_font, 13.0, 9.0, 24.0),
-            (&mut self.transparency, 50.0, 0.0, 95.0),
             (&mut self.max_width, 200.0, 60.0, 400.0),
         ] {
             *value = if value.is_finite() {
@@ -333,7 +326,6 @@ mod tests {
             thumbnail_font: 500.0,
             start_scale: -500.0,
             start_font: f64::NAN,
-            transparency: f64::INFINITY,
             max_width: f64::INFINITY,
             ..Config::default()
         };
@@ -345,7 +337,6 @@ mod tests {
         assert_eq!(restored.thumbnail_font, 24.0);
         assert_eq!(restored.start_scale, 60.0);
         assert_eq!(restored.start_font, Config::default().start_font);
-        assert_eq!(restored.transparency, Config::default().transparency);
         assert_eq!(restored.max_width, Config::default().max_width);
         fs::remove_file(path).unwrap();
     }

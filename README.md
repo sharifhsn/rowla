@@ -34,7 +34,7 @@ Built for people who keep many windows open and want a predictable place to find
 | **Window context menu** | Provides minimize/restore, fullscreen, app hide/quit, pins, and exclusions. |
 | **Display and Space behavior** | Provides per-display bars and current-Space window visibility. Can show all display windows on every bar. |
 | **Shortcuts** | Includes install buttons for Sort Windows, Show Taskbars, and Hide Taskbars. Run the saved shortcuts with a keyboard shortcut or Spotlight. |
-| **Appearance and optional system controls** | Provides themes, scale, fonts, transparency, login registration, Dock hiding, and overlap resize. |
+| **Appearance and optional system controls** | Provides themes, scale, fonts, login registration, Dock hiding, and overlap resize. |
 
 Sort acts when you click it. It gives you a way to reset a busy window strip to a familiar order.
 Close controls close the selected window. They do not quit its application.

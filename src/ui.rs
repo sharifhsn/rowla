@@ -730,21 +730,6 @@ struct BarIvars {
     display: u32,
     tracking: RefCell<Option<Retained<NSTrackingArea>>>,
 }
-impl BarIvars {
-    fn scroll(&self, event: &NSEvent) {
-        let Some(state) = self.state.upgrade() else {
-            return;
-        };
-        let hide = {
-            let state = state.borrow();
-            (event.scrollingDeltaY() < 0.0 && state.config.scroll_down_hides)
-                || (event.scrollingDeltaY() > 0.0 && state.config.scroll_up_hides)
-        };
-        if hide {
-            dispatch(&state, Action::HideBar(self.display, true));
-        }
-    }
-}
 define_class!(
     #[unsafe(super = NSView)]
     #[thread_kind = MainThreadOnly]
@@ -796,10 +781,10 @@ define_class!(
             }
         }
 
+        // Scrolling never hides the bar; it only keeps the arrow cursor.
         #[unsafe(method(scrollWheel:))]
-        fn scroll(&self, event: &NSEvent) {
+        fn scroll(&self, _event: &NSEvent) {
             NSCursor::arrowCursor().set();
-            self.ivars().scroll(event);
         }
     }
 );
@@ -857,6 +842,8 @@ define_class!(
             }
         }
 
+        // Horizontal or Shift-scroll pages through overflowing tasks. A plain
+        // vertical scroll does nothing: it must never hide the bar.
         #[unsafe(method(scrollWheel:))]
         fn scroll(&self, event: &NSEvent) {
             if event.scrollingDeltaX() != 0.0
@@ -865,8 +852,6 @@ define_class!(
                 unsafe {
                     let _: () = msg_send![super(self), scrollWheel: event];
                 }
-            } else {
-                self.ivars().scroll(event);
             }
             NSCursor::arrowCursor().set();
         }
@@ -1393,7 +1378,7 @@ fn render_with_frames(state: &Shared, frames: Vec<(u32, NSRect)>, render_started
                     "Rowla",
                     false,
                 );
-                p.setOpaque(false);
+                p.setOpaque(true);
                 p.setHasShadow(false);
                 p.setAcceptsMouseMovedEvents(true);
                 let root = BarView::new(state, *d, rect(0.0, 0.0, f.size.width, h));
@@ -1479,11 +1464,9 @@ fn render_with_frames(state: &Shared, frames: Vec<(u32, NSRect)>, render_started
         .first()
         .map(|s| s.1.origin.y + s.1.size.height)
         .unwrap_or(982.0);
-    let background = if c.theme == "light" || (c.theme == "auto" && !system_dark()) {
-        NSColor::colorWithSRGBRed_green_blue_alpha(0.92, 0.93, 0.95, 1.0 - c.transparency / 100.0)
-    } else {
-        NSColor::colorWithSRGBRed_green_blue_alpha(0.12, 0.13, 0.16, 1.0 - c.transparency / 100.0)
-    };
+    // The bar is opaque: the system window background follows the panel's
+    // light or dark appearance, so the desktop never shows through.
+    let background = NSColor::windowBackgroundColor();
     let count = state.borrow().bars.len();
     for i in 0..count {
         let (d, f, p, root, task_root, scroll, mut old) = {
@@ -2842,8 +2825,6 @@ fn bool_setting<'a>(c: &'a mut Config, k: &str) -> Option<&'a mut bool> {
         "start_at_login" => &mut c.start_at_login,
         "show_start" => &mut c.show_start,
         "show_sort" => &mut c.show_sort,
-        "scroll_down_hides" => &mut c.scroll_down_hides,
-        "scroll_up_hides" => &mut c.scroll_up_hides,
         "middle_closes" => &mut c.middle_closes,
         "show_hidden" => &mut c.show_hidden,
         "show_badges" => &mut c.show_badges,
@@ -2880,7 +2861,6 @@ fn number_setting(c: &mut Config, k: &str, v: f64) {
         "thumbnail_font" => c.thumbnail_font = v,
         "start_scale" => c.start_scale = v,
         "start_font" => c.start_font = v,
-        "transparency" => c.transparency = v,
         "max_width" => c.max_width = v,
         "hover_ms" => c.hover_ms = v as u64,
         _ => (),
@@ -3038,8 +3018,6 @@ fn build_preferences(state: &Shared, page: usize) {
             ("start_at_login", "Start at Login"),
             ("show_start", "Show Start button"),
             ("show_sort", "Show Sort button"),
-            ("scroll_down_hides", "Scrolling down hides for now"),
-            ("scroll_up_hides", "Scrolling up hides for now"),
             ("middle_closes", "Middle-click closes window"),
             ("show_hidden", "Show hidden windows"),
             ("show_badges", "Show app notification badges"),
@@ -3222,13 +3200,6 @@ fn build_preferences(state: &Shared, page: usize) {
                 160.0,
             ),
             ("start_font", "Start font (pt)", c.start_font, 9.0, 24.0),
-            (
-                "transparency",
-                "Transparency (%)",
-                c.transparency,
-                0.0,
-                95.0,
-            ),
             ("max_width", "Max task width (pt)", c.max_width, 60.0, 400.0),
             (
                 "hover_ms",
