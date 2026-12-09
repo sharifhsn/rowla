@@ -1,8 +1,14 @@
 name: Build and check
+# Day-to-day changes are checked and installed locally with scripts/ship-local.sh,
+# which runs the native checks in a macOS VM. CI covers pushes with one Linux
+# and one macOS runner. Run it by hand for the full four-runner macOS matrix,
+# for example before a release.
 on:
   push:
     branches: [main]
+    paths-ignore: ['**.md', 'docs/**', 'validation/**']
   pull_request:
+    paths-ignore: ['**.md', 'docs/**', 'validation/**']
   workflow_dispatch:
 permissions:
   contents: read
@@ -14,17 +20,17 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: rustup toolchain install 1.96.0 --profile minimal --component rustfmt --component clippy
+      - run: rustup toolchain install 1.99.0 --profile minimal --component rustfmt --component clippy
       - run: scripts/check.sh --core
   macos:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-15-intel, macos-26, macos-26-intel]
+        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["macos-15", "macos-15-intel", "macos-26", "macos-26-intel"]' || '["macos-26"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: rustup toolchain install 1.96.0 --profile minimal --component rustfmt --component clippy
+      - run: rustup toolchain install 1.99.0 --profile minimal --component rustfmt --component clippy
       # This disposable VM's icon agent crash-loops and blocks AppKit callers.
       # Stack confirmed in run 37272214059; upstream actions/runner-images#14751.
       # Keep the native fixtures enabled, using AppKit's generic icon fallback.
@@ -45,8 +51,10 @@ jobs:
           path: dist/ui-check/
           if-no-files-found: ignore
           retention-days: 7
-      - run: ditto -c -k --sequesterRsrc --keepParent 'dist/Rowla.app' 'dist/Rowla-${{ matrix.os }}.zip'
+      - if: github.event_name == 'workflow_dispatch'
+        run: ditto -c -k --sequesterRsrc --keepParent 'dist/Rowla.app' 'dist/Rowla-${{ matrix.os }}.zip'
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: github.event_name == 'workflow_dispatch'
         with:
           name: Rowla-${{ matrix.os }}-developer-build
           path: dist/*.zip

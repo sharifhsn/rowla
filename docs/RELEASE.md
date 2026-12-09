@@ -5,7 +5,7 @@
 The public beta uses manual downloads. It has no live update feed.
 Beta 3 uses Developer ID and Apple notarization. Earlier betas use a development certificate without notarization.
 
-1. Complete the checks in [CONTRIBUTING.md](../CONTRIBUTING.md).
+1. Complete the checks in [CONTRIBUTING.md](../CONTRIBUTING.md). Run the CI workflow by hand for the full macOS matrix.
 2. Use a build number greater than all previous public builds.
 3. Build the app with the chosen certificate.
 4. Submit the Developer ID bundle for notarization and attach its ticket.
