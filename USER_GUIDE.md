@@ -59,9 +59,9 @@ An inactive native tab exposes its name; its image becomes available after selec
 Chrome window icons show a small profile photo at the top right. A profile-color ring and tooltip help identify the profile.
 The badge uses Chrome's local profile metadata and cached photo. A missing photo uses a colored initial.
 Incognito uses a hat and glasses. Guest uses a person icon. Isolated mode uses a shield.
-Unavailable or ambiguous profiles use a question mark. The tooltip explains each badge.
+Unidentified or ambiguous profiles get no badge. The tooltip explains each badge.
 Disable **Preferences → Taskbar → Show Chrome profile badges** to remove these badges.
-Profile photos need standard Chrome data folders and English accessibility titles. Other titles or data folders use the question mark.
+Profile photos need standard Chrome data folders and English accessibility titles. Other titles or data folders get no badge. If macOS asks whether Rowla may access data from other apps, allowing it adds profile photos and colors; otherwise Rowla shows the initial from the window title.
 
 Pinned icons appear only when the application has no discovered window. A minimized or hidden window still counts as a window.
 

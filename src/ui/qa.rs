@@ -494,7 +494,6 @@ fn check_chrome_profiles(state: &Shared) -> serde_json::Value {
             (" (Incognito)", Mode::Incognito),
             (" (Guest)", Mode::Guest),
             (" (Isolated)", Mode::Isolated),
-            (" - Unknown", Mode::Unknown),
         ] {
             let mut first: Option<Retained<NSImage>> = None;
             for (bundle, name) in [
@@ -514,6 +513,25 @@ fn check_chrome_profiles(state: &Shared) -> serde_json::Value {
                 }
             }
         }
+        // Without readable profile data, the title still names the profile.
+        let titled = |cache: &mut chrome_profiles::Service| {
+            cache
+                .badge("com.google.Chrome", "QA - Google Chrome - Work")
+                .map(|(image, identity)| match identity {
+                    chrome_profiles::Identity::Profile(p) if p.name == "Work" => Some(image),
+                    _ => None,
+                })
+        };
+        let first = titled(&mut cache).flatten();
+        shared &= first.is_some()
+            && titled(&mut cache)
+                .flatten()
+                .zip(first)
+                .is_some_and(|(a, b)| std::ptr::eq(&*a, &*b))
+            && cache
+                .badge("com.google.Chrome", "QA - Google Chrome")
+                .is_none()
+            && cache.diagnostics()["title_badges"] == 1;
         cache.install(vec![Catalog {
             browser: Browser::Stable,
             profiles: vec![
@@ -521,17 +539,15 @@ fn check_chrome_profiles(state: &Shared) -> serde_json::Value {
                 profile("Profile 1", "Alex", 0xff3478bc, false),
             ],
         }]);
-        shared &= matches!(
-            cache
-                .badge("com.google.Chrome", "QA - Google Chrome - Alex")
-                .unwrap()
-                .1,
-            chrome_profiles::Identity::Mode(Mode::Unknown)
-        );
+        shared &= cache.diagnostics()["title_badges"] == 0;
+        // An ambiguous profile gets no badge rather than a placeholder.
+        shared &= cache
+            .badge("com.google.Chrome", "QA - Google Chrome - Alex")
+            .is_none();
         shared &= cache
             .badge("org.mozilla.firefox", "QA (Incognito)")
             .is_none();
-        let bounded = cache.diagnostics()["mode_badges"] == 4;
+        let bounded = cache.diagnostics()["mode_badges"] == 3;
         let released = cache.poll(&[], true) && cache.diagnostics()["mode_badges"] == 0;
         shared && bounded && released
     };
@@ -606,7 +622,12 @@ fn check_chrome_profiles(state: &Shared) -> serde_json::Value {
             .as_ref()
             .map(|i| std::ptr::from_ref(&**i))
     };
-    let mapped = bs[..11].iter().all(|b| image(b).is_some())
+    // Windows 6, 9, 10 and 11 have no identifiable profile and so no badge.
+    let unidentified = [5, 8, 9, 10];
+    let mapped = bs[..11]
+        .iter()
+        .enumerate()
+        .all(|(index, b)| image(b).is_some() != unidentified.contains(&index))
         && image(&bs[11]).is_none()
         && image(&bs[0]) == image(&bs[2])
         && image(&bs[0]) != image(&bs[1])
@@ -619,19 +640,18 @@ fn check_chrome_profiles(state: &Shared) -> serde_json::Value {
         (4, "Chrome: Incognito"),
         (6, "Chrome: Guest"),
         (7, "Chrome: Isolated mode"),
-        (5, "Chrome: Profile unavailable"),
-        (8, "Chrome: Profile unavailable"),
-        (9, "Chrome: Profile unavailable"),
-        (10, "Chrome: Profile unavailable"),
     ]
     .iter()
     .all(|(index, label)| {
         let tooltip = bs[*index].toolTip().unwrap().to_string();
         tooltip.contains(label) && !tooltip.contains("Chrome profile:")
-    }) && image(&bs[5]) == image(&bs[8])
-        && image(&bs[5]) == image(&bs[9])
-        && image(&bs[5]) == image(&bs[10])
-        && image(&bs[4]) != image(&bs[6]);
+    }) && unidentified.iter().all(|index| {
+        !bs[*index]
+            .toolTip()
+            .unwrap()
+            .to_string()
+            .contains("\nChrome")
+    }) && image(&bs[4]) != image(&bs[6]);
     let created = state.borrow().performance.buttons_created;
     for _ in 0..100 {
         render(state);

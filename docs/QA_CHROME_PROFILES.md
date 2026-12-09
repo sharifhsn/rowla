@@ -4,14 +4,14 @@ Original checks: October 8, 2026, Apple Silicon, macOS 26.6.2 (25G83). Minimum s
 
 Chrome icons show a profile photo and color ring. A missing photo uses a colored initial.
 Incognito uses a hat and glasses, Guest uses a person icon, and isolated mode uses a shield.
-Unavailable or ambiguous profiles use a question mark. The tooltip shows the profile name or mode.
+Unidentified or ambiguous profiles get no badge. When macOS blocks Chrome's profile data, the title's profile name supplies a colored initial. The tooltip shows the profile name or mode.
 The badge keeps the window click and close targets, including when the application icon is unavailable.
 Use **Preferences → Taskbar → Show Chrome profile badges** to control this feature.
 
 Rowla uses Chrome's [accessible window title](https://github.com/chromium/chromium/blob/main/chrome/browser/ui/views/frame/browser_view.cc),
 [English title suffixes](https://github.com/chromium/chromium/blob/main/chrome/app/generated_resources.grd), and
 [profile display names](https://github.com/chromium/chromium/blob/main/chrome/browser/profiles/profile_attributes_entry.cc).
-Private modes never receive an account photo. Custom data folders and localized titles use the question mark when identity is unavailable.
+Private modes never receive an account photo. Custom data folders and localized titles get no badge when identity is unavailable.
 
 One file worker reads local metadata every 30 seconds while Chrome windows are present.
 Unchanged photos share pixel buffers. Removed profiles release their cache entries.

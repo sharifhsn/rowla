@@ -23,6 +23,8 @@ type FileWorker = (mpsc::SyncSender<Browsers>, mpsc::Receiver<Vec<Catalog>>);
 pub(super) struct Service {
     catalogs: Vec<Catalog>,
     images: [Vec<Cached>; 4],
+    /// Badges named by window titles while a browser's profile data is unreadable.
+    title_images: [Vec<Cached>; 4],
     mode_images: [Option<Retained<NSImage>>; 4],
     worker: Option<FileWorker>,
     requested: Browsers,
@@ -42,7 +44,12 @@ impl Service {
         }
         let empty = active.iter().all(Option::is_none);
         let mut changed = false;
-        if empty && (!self.catalogs.is_empty() || self.mode_images.iter().any(Option::is_some)) {
+        if empty
+            && (!self.catalogs.is_empty()
+                || self.mode_images.iter().any(Option::is_some)
+                || self.title_images.iter().any(|images| !images.is_empty()))
+        {
+            self.title_images = Default::default();
             self.install(vec![]);
             self.mode_images = Default::default();
             changed = true;
@@ -88,6 +95,9 @@ impl Service {
                 true
             });
             images.shrink_to_fit();
+            if catalog.is_some() {
+                self.title_images[browser] = Vec::new();
+            }
         }
         self.catalogs = catalogs;
     }
@@ -99,6 +109,7 @@ impl Service {
             "pixel_bytes": profiles.filter_map(|p| p.pixels.as_ref()).map(|p| p.len()).sum::<usize>(),
             "cached_badges": self.images.iter().map(Vec::len).sum::<usize>(),
             "mode_badges": self.mode_images.iter().flatten().count(),
+            "title_badges": self.title_images.iter().map(Vec::len).sum::<usize>(),
             "pending": self.pending,
         })
     }
@@ -111,13 +122,11 @@ impl Service {
         if let Some(mode) = browser.mode(title) {
             return Some(self.mode_badge(mode));
         }
-        let profile = self
-            .catalog(browser)
-            .and_then(|c| c.profile_for_title(title))
-            .cloned();
-        let Some(profile) = profile else {
-            return Some(self.mode_badge(Mode::Unknown));
+        let Some(catalog) = self.catalog(browser) else {
+            return self.title_badge(browser, title);
         };
+        // An unidentified window gets no badge rather than a placeholder.
+        let profile = catalog.profile_for_title(title)?.clone();
         // install removes badges whose source profile changed.
         // Each browser has at most 32 profiles. Share their complete records
         // with the file worker and cache instead of copying their strings.
@@ -136,6 +145,41 @@ impl Service {
             });
         let cached = &images[index];
         Some((cached.image.clone(), Identity::Profile(profile)))
+    }
+    /// macOS can keep other apps out of Chrome's profile folder. Chrome's title
+    /// suffix still names the profile, so show its initial in the default color.
+    fn title_badge(
+        &mut self,
+        browser: Browser,
+        title: &str,
+    ) -> Option<(Retained<NSImage>, Identity)> {
+        let name = browser.profile_name(title)?;
+        let images = &mut self.title_images[browser as usize];
+        let index = match images.iter().position(|c| c.source.name == name) {
+            Some(index) => index,
+            None => {
+                if images.len() >= MAX_PROFILES {
+                    images.remove(0);
+                }
+                let source = Arc::new(Profile {
+                    folder: String::new(),
+                    name: name.into(),
+                    color: 0xff4285f4,
+                    picture_file: None,
+                    pixels: None,
+                });
+                images.push(Cached {
+                    image: make_badge(&source),
+                    source,
+                });
+                images.len() - 1
+            }
+        };
+        let cached = &images[index];
+        Some((
+            cached.image.clone(),
+            Identity::Profile(cached.source.clone()),
+        ))
     }
     fn mode_badge(&mut self, mode: Mode) -> (Retained<NSImage>, Identity) {
         let image = self.mode_images[mode as usize].get_or_insert_with(|| make_mode_badge(mode));
@@ -199,21 +243,8 @@ fn make_mode_badge(mode: Mode) -> Retained<NSImage> {
                 path.closePath();
                 path.stroke();
             }
-            Mode::Unknown => {
-                path.moveToPoint(NSPoint::new(4.2, 8.0));
-                path.curveToPoint_controlPoint1_controlPoint2(
-                    NSPoint::new(7.8, 8.0),
-                    NSPoint::new(4.2, 10.5),
-                    NSPoint::new(7.8, 10.5),
-                );
-                path.curveToPoint_controlPoint1_controlPoint2(
-                    NSPoint::new(6.0, 4.5),
-                    NSPoint::new(7.8, 6.4),
-                    NSPoint::new(6.0, 6.4),
-                );
-                path.stroke();
-                NSBezierPath::bezierPathWithOvalInRect(rect(5.4, 2.2, 1.2, 1.2)).fill();
-            }
+            // Unidentified windows get no badge, so this is never drawn.
+            Mode::Unknown => {}
         }
         objc2::runtime::Bool::YES
     });

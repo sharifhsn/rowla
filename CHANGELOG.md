@@ -1,5 +1,11 @@
 # Release notes
 
+## Unreleased
+
+- The bar is opaque and follows the light or dark appearance. The transparency setting is removed.
+- Scrolling never hides the bar. The two scroll-to-hide settings are removed.
+- Chrome windows without an identified profile get no badge instead of a question mark. When macOS blocks Chrome's profile data, the profile name in the window title supplies the initial.
+
 ## 0.2.0-beta.3 — October 10, 2026
 
 - Developer ID replaces the development certificate for the public download.

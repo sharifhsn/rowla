@@ -74,6 +74,16 @@ impl Browser {
             Self::Canary => " - Google Chrome Canary",
         }
     }
+    /// The profile name Chrome appends to a window title, when it has more than one profile.
+    pub(crate) fn profile_name(self, title: &str) -> Option<&str> {
+        if self.mode(title).is_some() {
+            return None;
+        }
+        title
+            .rsplit_once(self.separator())
+            .map(|(_, name)| name)
+            .filter(|name| !name.is_empty() && name.len() <= 512)
+    }
     pub(crate) fn mode(self, title: &str) -> Option<Mode> {
         // Match Chrome's final accessibility annotation, not words in page titles.
         [
@@ -114,10 +124,7 @@ impl Catalog {
         if self.browser.mode(title).is_some() {
             return None;
         }
-        let name = title
-            .rsplit_once(self.browser.separator())
-            .map(|(_, name)| name);
-        if let Some(name) = name {
+        if let Some(name) = self.browser.profile_name(title) {
             let mut matches = self
                 .profiles
                 .iter()
@@ -274,6 +281,34 @@ pub(crate) mod native;
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn titles_name_their_profile_except_private_modes() {
+        let stable = Browser::Stable;
+        assert_eq!(
+            stable.profile_name("Docs - Google Chrome - Work"),
+            Some("Work")
+        );
+        assert_eq!(
+            stable.profile_name("A - B - Google Chrome - Alex (Home)"),
+            Some("Alex (Home)")
+        );
+        assert_eq!(stable.profile_name("Docs - Google Chrome"), None);
+        assert_eq!(stable.profile_name("Docs - Google Chrome - "), None);
+        assert_eq!(
+            stable.profile_name("Docs - Google Chrome (Incognito)"),
+            None
+        );
+        assert_eq!(
+            Browser::Beta.profile_name("Docs - Google Chrome Beta - Work"),
+            Some("Work")
+        );
+        assert_eq!(
+            Browser::Beta.profile_name("Docs - Google Chrome - Work"),
+            None
+        );
+        let long = format!("Docs - Google Chrome - {}", "x".repeat(513));
+        assert_eq!(stable.profile_name(&long), None);
+    }
     fn catalog(info: serde_json::Value) -> Catalog {
         parse(
             Browser::Stable,
