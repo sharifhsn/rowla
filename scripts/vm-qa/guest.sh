@@ -32,7 +32,7 @@ csreq_hex() {
 grant() { # client client_type code_path
     local hex; hex="$(csreq_hex "$3")"
     for service in kTCCServiceAccessibility kTCCServiceScreenCapture kTCCServicePostEvent; do
-        sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" \
+        sudo sqlite3 -cmd '.timeout 15000' "/Library/Application Support/com.apple.TCC/TCC.db" \
             "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, csreq, flags) VALUES ('$service', '$1', $2, 2, 4, 1, X'$hex', 0);"
     done
 }

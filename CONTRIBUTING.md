@@ -23,7 +23,7 @@ Use [AGENTS.md](AGENTS.md) for the shared agent instructions. Do not present gen
 ## Build
 
 Use macOS 15.2+, Xcode Command Line Tools, Python 3, and Rust through rustup.
-The repository pins Rust 1.99.0 in `rust-toolchain.toml`. Keep `Cargo.lock` in source control.
+The repository pins Rust 1.100.1 in `rust-toolchain.toml`. Keep `Cargo.lock` in source control.
 
 ```sh
 scripts/build.sh

@@ -1,7 +1,7 @@
 # Rowla project guide
 
 Rowla is a native Rust taskbar for macOS 15.2+. It needs no account, telemetry, Node runtime, or resident shortcut helper.
-Rust 1.99.0 and `Cargo.lock` define the build. Python supports the tools. Sparkle supplies optional updates.
+Rust 1.100.1 and `Cargo.lock` define the build. Python supports the tools. Sparkle supplies optional updates.
 
 Examine `git status` before edits. Preserve other contributors' work. Use current code as the implementation authority.
 Read only the affected module and its checks from this map. Keep the change focused and review the final diff.

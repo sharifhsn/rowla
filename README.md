@@ -81,7 +81,7 @@ Please read the [community conduct policy](CODE_OF_CONDUCT.md). Remove private i
 ## Build from source
 
 Use macOS 15.2+, Xcode Command Line Tools, Python 3, and [Rust through rustup](https://rustup.rs/).
-The repository pins Rust 1.99.0 and all Cargo dependencies.
+The repository pins Rust 1.100.1 and all Cargo dependencies.
 
 ```sh
 git clone https://github.com/sharifhsn/rowla.git
