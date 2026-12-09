@@ -43,6 +43,8 @@ fi
 xcrun swiftc -O "$harness_dir/qa-helper.swift" -o "$share/qa-helper"
 codesign --force --sign - --identifier io.sharif.taskbarrust.qahelper "$share/qa-helper" >/dev/null 2>&1
 cp "$harness_dir/guest.sh" "$share/guest.sh"
+# The VM's shared folder cannot follow a framework's symlinks, so pass an archive.
+tar -C "$share" -cf "$share/Rowla.tar" Rowla.app
 rm -f "$share/config.json"
 rm -f "$share/block-chrome"
 [[ -z "${ROWLA_QA_BLOCK_CHROME:-}" ]] || touch "$share/block-chrome"

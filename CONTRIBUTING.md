@@ -60,6 +60,14 @@ scripts/ship-local.sh "$HOME/Applications/Rowla.app"
 
 It runs the portable checks, builds and signs `dist/Rowla.app`, runs the native UI checks on those bytes in the VM, then replaces the installed app and reopens it. Native checks never take over the Mac's own screen.
 
+To ship from another machine, copy and run it in one step. The Mac must have a logged-in desktop session:
+
+```sh
+ROWLA_QA_HOST=user@mac scripts/ship-remote.sh
+```
+
+SSH options go after the script name. The Mac keeps its build cache between runs. To test in the VM without installing, use `scripts/vm-qa/remote.sh` ([QA_VM.md](docs/QA_VM.md)).
+
 CI runs one Linux and one macOS runner for code changes. Start the workflow by hand for the full macOS 15 and 26, Apple Silicon and Intel matrix.
 
 Linux supports the portable library checks:

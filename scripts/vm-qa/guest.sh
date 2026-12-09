@@ -20,7 +20,8 @@ sudo pkill -f "Install Command Line Developer Tools" || true
 osascript -e 'quit app "TextEdit"' -e 'quit app "Calculator"' >/dev/null 2>&1 || true
 cp "$share/qa-helper" "$helper"
 sudo rm -rf /Applications/Rowla.app
-sudo ditto "$share/Rowla.app" /Applications/Rowla.app
+sudo tar -xf "$share/Rowla.tar" -C /Applications
+codesign --verify --deep --strict /Applications/Rowla.app
 
 csreq_hex() {
     local requirement
