@@ -23,7 +23,7 @@ Use [AGENTS.md](AGENTS.md) for the shared agent instructions. Do not present gen
 ## Build
 
 Use macOS 15.2+, Xcode Command Line Tools, Python 3, and Rust through rustup.
-The repository pins Rust 1.96.0 in `rust-toolchain.toml`. Keep `Cargo.lock` in source control.
+The repository pins Rust 1.99.0 in `rust-toolchain.toml`. Keep `Cargo.lock` in source control.
 
 ```sh
 scripts/build.sh
@@ -51,6 +51,16 @@ It builds a test bundle. It does not replace the installed app.
 Rust tests include opt-in sort and native dictionary microbenchmarks. The default checks skip these microbenchmarks.
 Python tests use temporary app bundles and a local HTTP server. They do not install Rowla or request screen permissions.
 The stable-certificate test needs a certificate identity through `TASKBAR_TEST_LOCAL_IDENTITY`. The default checks skip this test.
+
+On a Mac with the QA VM set up ([QA_VM.md](docs/QA_VM.md)), one command checks, builds, signs, tests and installs a change without CI:
+
+```sh
+scripts/ship-local.sh "$HOME/Applications/Rowla.app"
+```
+
+It runs the portable checks, builds and signs `dist/Rowla.app`, runs the native UI checks on those bytes in the VM, then replaces the installed app and reopens it. Native checks never take over the Mac's own screen.
+
+CI runs one Linux and one macOS runner for code changes. Start the workflow by hand for the full macOS 15 and 26, Apple Silicon and Intel matrix.
 
 Linux supports the portable library checks:
 

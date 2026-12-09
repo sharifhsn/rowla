@@ -1,8 +1,8 @@
 # Third-party notices
 
-Dependency inventory from Cargo.lock using Rust 1.96.0. MIT is selected where the dependency offers that option; Unicode-3.0 applies additionally to unicode-ident. Entries include build-time and conservatively resolved framework dependencies, even when a particular target does not link them.
+Dependency inventory from Cargo.lock using Rust 1.99.0. MIT is selected where the dependency offers that option; Unicode-3.0 applies additionally to unicode-ident. Entries include build-time and conservatively resolved framework dependencies, even when a particular target does not link them.
 
-Sparkle 2.10 and its bundled components have separate notices in the app resource `Sparkle-LICENSE`. The Rust standard library notices supplied with the pinned toolchain are included as `licenses/Rust-1.96.0-COPYRIGHT-library.html`. Apple system frameworks are linked from macOS, not redistributed. The objc2 upstream licensing note below also explains its Apple SDK provenance.
+Sparkle 2.10 and its bundled components have separate notices in the app resource `Sparkle-LICENSE`. The Rust standard library notices supplied with the pinned toolchain are included as `licenses/Rust-1.99.0-COPYRIGHT-library.html`. Apple system frameworks are linked from macOS, not redistributed. The objc2 upstream licensing note below also explains its Apple SDK provenance.
 
 | Component | Version | Declared license |
 | --- | --- | --- |

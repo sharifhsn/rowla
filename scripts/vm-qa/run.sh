@@ -24,10 +24,9 @@ rm -rf "$app"
 if [[ -n "${ROWLA_QA_APP:-}" ]]; then
     ditto "$ROWLA_QA_APP" "$app"
 else
-    # QA builds use an installed toolchain (stable by default) and never install one.
-    # Rust 1.96.0 proc-macro libraries fail to load on macOS 27 ("mis-aligned
-    # LINKEDIT string pool"), so the pinned toolchain cannot build there.
-    toolchain="${ROWLA_QA_TOOLCHAIN:-stable}"
+    # QA builds use an installed toolchain (the pinned one by default) and never
+    # install one.
+    toolchain="${ROWLA_QA_TOOLCHAIN:-$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)}"
     cargo_path="$(RUSTUP_AUTO_INSTALL=0 rustup which cargo --toolchain "$toolchain")"
     # Copied trees keep old timestamps, so Cargo could reuse a binary built from
     # other sources. Give each checkout its own build folder and refresh its sources.

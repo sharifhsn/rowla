@@ -35,10 +35,10 @@ Results go to `~/rowla-qa/results/LABEL`: full screenshots, bar crops, `result.j
 | `ROWLA_QA_APP=PATH` | Test a copy of an existing bundle instead of building |
 | `ROWLA_QA_CONFIG=FILE` | Start with a copy of that preferences file |
 | `ROWLA_QA_BLOCK_CHROME=1` | Make Chrome's profile list unreadable during the run |
-| `ROWLA_QA_TOOLCHAIN` | Installed toolchain for the build, `stable` by default |
+| `ROWLA_QA_TOOLCHAIN` | Installed toolchain for the build, the pinned one by default |
 
 From another machine, `ROWLA_QA_HOST=user@mac scripts/vm-qa/remote.sh [LABEL]` copies the working tree to the Mac, runs it and copies results to `validation/vm-qa/LABEL`.
 
 ## Limits
 
-The VM has one display and no signed-in Apple account. Rust 1.96.0 cannot build on macOS 27 (dyld rejects its proc-macro libraries), so runs use an installed newer toolchain. Visual checks such as icon and badge drawing still need a look at the bar crops.
+The VM has one display and no signed-in Apple account. Visual checks such as icon and badge drawing still need a look at the bar crops.
