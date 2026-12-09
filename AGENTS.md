@@ -50,7 +50,7 @@ For documentation changes, examine links and command syntax. Report actual resul
 | --- | --- |
 | Install, controls, permissions, privacy | [USER_GUIDE.md](USER_GUIDE.md), [CAPABILITIES.md](docs/CAPABILITIES.md), [PRIVACY.md](PRIVACY.md), [SUPPORT.md](docs/SUPPORT.md) |
 | Platform limits and API choices | [COMPATIBILITY.md](docs/COMPATIBILITY.md), [MACOS_FEATURE_RESEARCH.md](docs/MACOS_FEATURE_RESEARCH.md) |
-| Native procedures and measured results | `docs/QA_*.md` |
+| Native procedures and measured results | `docs/QA_*.md`, VM runs in [QA_VM.md](docs/QA_VM.md) |
 | Priorities, history, market evidence | [ROADMAP.md](docs/ROADMAP.md), [CHANGELOG.md](CHANGELOG.md), [MARKET_RESEARCH.md](docs/MARKET_RESEARCH.md) |
 | Release, licenses, security, conduct | [RELEASE.md](docs/RELEASE.md), `LICENSE`, `THIRD_PARTY_NOTICES.md`, `licenses/`, `SECURITY.md`, `CODE_OF_CONDUCT.md` |
 
