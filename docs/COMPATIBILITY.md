@@ -8,16 +8,16 @@ The original 0.1 beta retains its macOS 26 requirement and unchanged release fil
 
 | Target | Coverage |
 | --- | --- |
-| macOS 15.2+ on Apple Silicon | Supported floor for the 0.2 beta. CI includes a macOS 15 runner |
-| macOS 15.2+ on Intel | Source builds. CI includes macOS 15 Intel. No Intel public beta ZIP |
-| macOS 26 | Local native fixture checks use 26.6.2. CI includes both architectures |
+| macOS 15.2+ on Apple Silicon | Supported floor for the 0.2 beta. The binary floor is checked at build time |
+| macOS 15.2+ on Intel | Source builds, untested since the 0.2 betas. No Intel public beta ZIP |
+| macOS 26 | Native fixture checks ran on 26.6.2 |
 | macOS 27 | Optional capture-state selector uses a runtime check. No local 27 desktop check |
 | macOS 14 or earlier | Unsupported. More API and maintenance work is necessary |
 | Linux | Portable Rust configuration/model checks. No taskbar GUI |
 | Windows | No taskbar GUI |
 
-CI exercises native UI fixtures and required selector availability without capture or Accessibility permissions.
-CI does not establish first-launch grants, application-specific controls, displays, Spaces, or daily-use reliability.
+The native UI fixtures check required selector availability without capture or Accessibility permissions.
+They do not establish first-launch grants, application-specific controls, displays, Spaces, or daily-use reliability.
 A macOS 15 runner does not prove behavior on the exact 15.2 point release.
 The [0.2 QA record](QA_0_2.md) gives local control, capture, shortcut, and memory results.
 

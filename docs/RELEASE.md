@@ -5,7 +5,7 @@
 The public beta uses manual downloads. It has no live update feed.
 Beta 3 uses Developer ID and Apple notarization. Earlier betas use a development certificate without notarization.
 
-1. Complete the checks in [CONTRIBUTING.md](../CONTRIBUTING.md). Run the CI workflow by hand for the full macOS matrix.
+1. Complete the checks in [CONTRIBUTING.md](../CONTRIBUTING.md). Test any extra macOS version or architecture the release claims.
 2. Use a build number greater than all previous public builds.
 3. Build the app with the chosen certificate.
 4. Submit the Developer ID bundle for notarization and attach its ticket.
@@ -56,12 +56,7 @@ The current beta has no live update feed.
 | --- | --- |
 | `scripts/release.sh` | Build, notarize, and create an archive and signed appcast |
 | `scripts/notarize.sh` | Submit a Developer ID bundle through an existing notarytool Keychain profile |
-| `scripts/ci-release.sh` | Prepare the same artifacts on an isolated GitHub Actions runner |
 | `scripts/publish-github.sh` | Publish a notarized archive and signed appcast after owner approval |
-
-The manual **Prepare signed release** workflow needs a `release` environment with certificates and secrets.
-It uses read-only repository access and does not publish.
-An ordinary contributor needs none of these secrets to build the app.
 
 Keep certificates, private keys, and passwords out of source control.
 The release scripts use environment values and Keychain credentials.

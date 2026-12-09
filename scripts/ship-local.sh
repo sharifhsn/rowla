@@ -1,6 +1,6 @@
 #!/bin/bash
 # Check, build, sign, test in the QA VM and install this checkout on this Mac.
-# Nothing runs on CI, and no native check takes over this Mac's screen.
+# This is the only gate: there is no CI. No native check takes over this Mac's screen.
 #   scripts/ship-local.sh [INSTALLED_APP]
 # Over SSH it runs itself in the logged-in desktop session, which signing needs.
 set -euo pipefail
@@ -51,9 +51,7 @@ if [[ -n "${SSH_CONNECTION:-}" ]]; then
     exit "$(cat "$job_dir/exit" 2>/dev/null || echo 1)"
 fi
 
-scripts/check.sh --core
-scripts/build.sh
-python3 scripts/check-compatibility.py dist/Rowla.app
+scripts/check.sh --headless
 # The native UI checks run inside the VM against these exact signed bytes.
 ROWLA_QA_APP="$project_dir/dist/Rowla.app" scripts/vm-qa/run.sh ship
 

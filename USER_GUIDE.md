@@ -9,7 +9,7 @@ Official downloads and support: <https://github.com/sharifhsn/rowla>
 ## Requirements
 
 - macOS 15.2 or later for the current beta download.
-- Apple Silicon: M1 or later for the beta ZIP. Intel source builds pass CI, but live controls need independent validation.
+- Apple Silicon: M1 or later for the beta ZIP. Intel source builds are untested since the 0.2 betas, and live controls need independent validation.
 - Accessibility permission for window discovery and controls.
 - Optional Screen Recording permission for thumbnails.
 

@@ -18,7 +18,7 @@ Read only the affected module and its checks from this map. Keep the change focu
 | Preferences, order, related windows | `src/config.rs`, `src/window_order.rs`, `src/related_windows.rs` |
 | Instance lock, preview budget, fair queues, IPC deadlines | `src/runtime.rs`, `src/scheduler.rs`, `src/ipc_budget.rs` |
 | Dock, local URLs, updater | `src/dock.rs`, `src/system_actions.rs`, `src/updater.rs`, `src/updater/`, `shortcuts/` |
-| Build, install, release, fixtures, CI | `scripts/`, `tests/`, `.github/workflows/`, `examples/` |
+| Build, install, release, fixtures | `scripts/`, `tests/`, `examples/` |
 
 ## Invariants
 
@@ -34,7 +34,8 @@ Read only the affected module and its checks from this map. Keep the change focu
 ## Checks and knowledge
 
 [CONTRIBUTING.md](CONTRIBUTING.md#checks) owns the check commands. Use two Cargo jobs, locked dependencies, and the pinned toolchain.
-`scripts/check.sh` runs the local and CI checks. Use `--core` for portable Rust checks.
+`scripts/check.sh` runs the checks. Use `--core` for portable Rust checks.
+There is no CI, and the owner does not want one. A change that passes `scripts/ship-local.sh` is merged and installed without further gates.
 
 Build before the Python tests for the updater probe. Linux supports portable library checks, not native behavior.
 The default checks skip explicit microbenchmarks and the local-certificate test.

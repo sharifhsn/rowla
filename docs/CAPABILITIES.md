@@ -84,9 +84,8 @@ Imported preferences can differ from fresh defaults. [The user guide](../USER_GU
 ## Source and contributor support
 
 The MIT source includes pinned dependencies, build scripts, fixtures, microbenchmarks, and tests.
-CI checks the portable Rust library on Linux and builds the app on Apple Silicon and Intel macOS runners.
-CI includes macOS 15 and 26 on both architectures, with binary-floor and native UI checks.
-CI does not establish permission-dependent controls or daily-use compatibility.
+Checks run locally: tests, binary-floor checks and native UI checks in a macOS VM on Apple Silicon.
+They do not cover Intel or macOS 15, or establish daily-use compatibility.
 
 [CONTRIBUTING.md](../CONTRIBUTING.md) describes the human workflow.
 [AGENTS.md](../AGENTS.md) gives coding agents the same commands, native invariants, and evidence requirements.

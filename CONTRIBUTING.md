@@ -58,7 +58,7 @@ On a Mac with the QA VM set up ([QA_VM.md](docs/QA_VM.md)), one command checks, 
 scripts/ship-local.sh "$HOME/Applications/Rowla.app"
 ```
 
-It runs the portable checks, builds and signs `dist/Rowla.app`, runs the native UI checks on those bytes in the VM, then replaces the installed app and reopens it. Native checks never take over the Mac's own screen.
+It runs every check that opens no window, builds and signs `dist/Rowla.app`, runs the native UI checks on those bytes in the VM, then replaces the installed app and reopens it. Native checks never take over the Mac's own screen.
 
 To ship from another machine, copy and run it in one step. The Mac must have a logged-in desktop session:
 
@@ -68,7 +68,7 @@ ROWLA_QA_HOST=user@mac scripts/ship-remote.sh
 
 SSH options go after the script name. The Mac keeps its build cache between runs. To test in the VM without installing, use `scripts/vm-qa/remote.sh` ([QA_VM.md](docs/QA_VM.md)).
 
-CI runs one Linux and one macOS runner for code changes. Start the workflow by hand for the full macOS 15 and 26, Apple Silicon and Intel matrix.
+This repository has no CI. A change that passes these checks on a Mac is ready to merge. Nothing builds on Intel or macOS 15 automatically.
 
 Linux supports the portable library checks:
 
@@ -78,8 +78,7 @@ scripts/check.sh --core
 
 For documentation-only changes, examine local links, anchors, YAML forms, and the updated GitHub page. No native build is necessary.
 
-GitHub Actions runs these checks on Linux and builds the app on Apple Silicon and Intel macOS runners.
-CI does not grant Accessibility or Screen Recording access. It does not prove controls work with every application.
+The checks do not prove that controls work with every application.
 
 ## Code structure
 

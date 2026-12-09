@@ -7,7 +7,6 @@
 A free, open-source Windows-style taskbar for macOS. One button per window, cached hover previews, and your preferred app order one click away.
 Built for people who keep many windows open and want a predictable place to find them.
 
-[![Build and check](https://github.com/sharifhsn/rowla/actions/workflows/ci.yml/badge.svg)](https://github.com/sharifhsn/rowla/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Platform: macOS 15.2+](https://img.shields.io/badge/macOS-15.2%2B-black.svg)](USER_GUIDE.md#requirements)
 
@@ -101,7 +100,7 @@ The original beta and its source tag remain available in the release history.
 <details>
 <summary><strong>Compatibility and known beta limits</strong></summary>
 
-- The public beta download supports Apple Silicon and macOS 15.2+. Intel builds pass CI, but Intel live controls need independent tests.
+- The public beta download supports Apple Silicon and macOS 15.2+. Intel source builds are untested since the 0.2 betas, and Intel live controls need independent tests.
 - A minimized window uses its last captured preview. A window minimized before its first capture can have no thumbnail until restoration.
 - Displays, Spaces, sleep/wake, fullscreen, and application-specific window controls need broader feedback.
 - Optional private window and Spaces functions can change across macOS releases.
