@@ -23,7 +23,7 @@ Use [AGENTS.md](AGENTS.md) for the shared agent instructions. Do not present gen
 ## Build
 
 Use macOS 15.2+, Xcode Command Line Tools, Python 3, and Rust through rustup.
-The repository pins Rust 1.96.0 in `rust-toolchain.toml`. Keep `Cargo.lock` in source control.
+The repository pins Rust 1.100.1 in `rust-toolchain.toml`. Keep `Cargo.lock` in source control.
 
 ```sh
 scripts/build.sh
@@ -52,6 +52,24 @@ Rust tests include opt-in sort and native dictionary microbenchmarks. The defaul
 Python tests use temporary app bundles and a local HTTP server. They do not install Rowla or request screen permissions.
 The stable-certificate test needs a certificate identity through `TASKBAR_TEST_LOCAL_IDENTITY`. The default checks skip this test.
 
+On a Mac with the QA VM set up ([QA_VM.md](docs/QA_VM.md)), one command checks, builds, signs, tests and installs a change without CI:
+
+```sh
+scripts/ship-local.sh "$HOME/Applications/Rowla.app"
+```
+
+It runs every check that opens no window, builds and signs `dist/Rowla.app`, runs the native UI checks on those bytes in the VM, then replaces the installed app and reopens it. Native checks never take over the Mac's own screen.
+
+To ship from another machine, copy and run it in one step. The Mac must have a logged-in desktop session:
+
+```sh
+ROWLA_QA_HOST=user@mac scripts/ship-remote.sh
+```
+
+SSH options go after the script name. The Mac keeps its build cache between runs. To test in the VM without installing, use `scripts/vm-qa/remote.sh` ([QA_VM.md](docs/QA_VM.md)).
+
+This repository has no CI. A change that passes these checks on a Mac is ready to merge. Nothing builds on Intel or macOS 15 automatically.
+
 Linux supports the portable library checks:
 
 ```sh
@@ -60,8 +78,7 @@ scripts/check.sh --core
 
 For documentation-only changes, examine local links, anchors, YAML forms, and the updated GitHub page. No native build is necessary.
 
-GitHub Actions runs these checks on Linux and builds the app on Apple Silicon and Intel macOS runners.
-CI does not grant Accessibility or Screen Recording access. It does not prove controls work with every application.
+The checks do not prove that controls work with every application.
 
 ## Code structure
 

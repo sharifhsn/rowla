@@ -10,7 +10,7 @@ Accessibility access supplies window discovery and controls. An application must
 | Capability | Access | Behavior and limits |
 | --- | --- | --- |
 | One button per window | Taskbar | Shows an app icon and a single-line title with truncation. A tooltip supplies the full title |
-| Chrome profile badges | Preferences → Taskbar | On by default. Adds a small local profile photo and color ring to each matched Chrome window icon. A missing photo uses an initial. Supports standard Stable, Beta, Dev, and Canary data folders with English accessibility titles. Ambiguous identities receive no badge |
+| Chrome profile badges | Preferences → Taskbar | On by default. Shows a local profile photo or colored initial. Incognito, Guest, and isolated mode use distinct icons. Unidentified or ambiguous profiles get no badge. Profile and mode identification supports English titles across Stable, Beta, Dev, and Canary. Photos need standard data folders |
 | Related-window bubbles | Preferences → Taskbar | On by default. Groups utility windows with a clear owner. Shows up to three small controls, with an overflow list. Independent main windows keep separate tiles |
 | Native macOS tabs | Bubbles on a window button | Selects the application's native tab control directly. Supports AppKit tab groups, including [Ghostty's native tab implementation](https://github.com/ghostty-org/ghostty/blob/main/macos/Sources/Features/Terminal/TerminalController.swift). Shows names on hover; inactive tabs have no independent captured image |
 | Close a related window or tab | Hover **⌘W**, middle-click, or bubble context menu | Targets that specific native control. A renamed tab retains its identity. The worker limits tab metadata to 128 controls per group and 4096 retained controls overall |
@@ -30,7 +30,7 @@ Browser content tabs remain under the browser's control. Rowla does not provide 
 
 | Capability | Access | Behavior and limits |
 | --- | --- | --- |
-| Configured application order | Sort, immediately after Start | Applies saved app precedence when you click. Within each app, recent main windows precede dialogs and utility windows |
+| Configured application order | Sort, immediately after Start | Applies saved app precedence when you click. Matching Chrome badges stay together. Each group has recent main windows, then dialogs and utility windows |
 | Edit Sort order | Preferences → Sort, or right-click Sort | Adds, removes, and moves apps. Can copy the current taskbar order or Dock order |
 | Unlisted apps | Sort | Follow configured apps in their current relative order |
 | Continuous app grouping | Preferences → Taskbar | Keeps an app's buttons together. This option differs from the explicit Sort action |
@@ -51,10 +51,10 @@ Browser content tabs remain under the browser's control. Rowla does not provide 
 | Standard-tab visibility | Preferences → Taskbar | Can include windows that Rowla otherwise classifies as inactive standard tabs. The classification is a visibility heuristic |
 | Hidden windows | Preferences → Taskbar | Can include hidden apps. A separate Advanced option excludes hidden Discord windows |
 | App exclusions | Preferences → Blacklist, or window context menu | Removes selected applications from the window strip |
-| Temporary or persistent bar hide | Scroll gesture or bar context menu | Can hide a bar for the current session or selected display. **Show All Taskbars** restores it |
+| Temporary or persistent bar hide | Bar context menu | Can hide a bar for the current session or selected display. **Show All Taskbars** restores it. Scrolling never hides a bar |
 | Fullscreen visibility | Automatic | Hides a bar when its display has a focused fullscreen window |
 | Menu-bar controls | Rowla menu-bar icon / Preferences → Menubar | The icon opens Preferences. The Menubar page provides **Show All Taskbars**, **Hide All Taskbars**, and **Open Shortcuts** |
-| Light, dark, or system theme | Preferences → Appearance | Controls the theme, transparency, alignment, bar scale, font, and maximum button width |
+| Light, dark, or system theme | Preferences → Appearance | Controls the theme, alignment, bar scale, font, and maximum button width |
 | Optional title and state markers | Preferences → Appearance | Can hide titles, use minimized/hidden markers, and display thumbnail titles |
 | Notification indicator | Preferences → Taskbar | Shows a dot when the Dock exposes an application badge. It does not provide a notification inbox |
 
@@ -84,9 +84,8 @@ Imported preferences can differ from fresh defaults. [The user guide](../USER_GU
 ## Source and contributor support
 
 The MIT source includes pinned dependencies, build scripts, fixtures, microbenchmarks, and tests.
-CI checks the portable Rust library on Linux and builds the app on Apple Silicon and Intel macOS runners.
-CI includes macOS 15 and 26 on both architectures, with binary-floor and native UI checks.
-CI does not establish permission-dependent controls or daily-use compatibility.
+Checks run locally: tests, binary-floor checks and native UI checks in a macOS VM on Apple Silicon.
+They do not cover Intel or macOS 15, or establish daily-use compatibility.
 
 [CONTRIBUTING.md](../CONTRIBUTING.md) describes the human workflow.
 [AGENTS.md](../AGENTS.md) gives coding agents the same commands, native invariants, and evidence requirements.

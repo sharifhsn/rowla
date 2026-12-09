@@ -9,7 +9,7 @@ Official downloads and support: <https://github.com/sharifhsn/rowla>
 ## Requirements
 
 - macOS 15.2 or later for the current beta download.
-- Apple Silicon: M1 or later for the beta ZIP. Intel source builds pass CI, but live controls need independent validation.
+- Apple Silicon: M1 or later for the beta ZIP. Intel source builds are untested since the 0.2 betas, and live controls need independent validation.
 - Accessibility permission for window discovery and controls.
 - Optional Screen Recording permission for thumbnails.
 
@@ -44,7 +44,7 @@ Keep Gatekeeper and SIP enabled.
 - Press **⌘Q** over a window button, bubble, or thumbnail to quit its application.
 - Select the small **×** on a thumbnail to close its window.
 - Use the **Sort** button immediately after Start to apply your preferred application order.
-- Use Preferences → Sort to change the application order. Recent main windows come before popups in each application.
+- Use Preferences → Sort to change the application order. Matching Chrome badges stay together. Each group has recent main windows, then popups.
 - Drag window buttons or pinned icons to change their order.
 - Open **Start** to search for installed applications. Use the arrow keys and Return, or select an application.
 - Select the Rowla menu-bar icon to open Preferences or quit Rowla.
@@ -58,8 +58,10 @@ An inactive native tab exposes its name; its image becomes available after selec
 
 Chrome window icons show a small profile photo at the top right. A profile-color ring and tooltip help identify the profile.
 The badge uses Chrome's local profile metadata and cached photo. A missing photo uses a colored initial.
+Incognito uses a hat and glasses. Guest uses a person icon. Isolated mode uses a shield.
+Unidentified or ambiguous profiles get no badge. The tooltip explains each badge.
 Disable **Preferences → Taskbar → Show Chrome profile badges** to remove these badges.
-The feature supports standard Chrome data folders and English accessibility titles. Unknown or ambiguous profiles receive no badge.
+Profile photos need standard Chrome data folders and English accessibility titles. Other titles or data folders get no badge. If macOS asks whether Rowla may access data from other apps, allowing it adds profile photos and colors; otherwise Rowla shows the initial from the window title.
 
 Pinned icons appear only when the application has no discovered window. A minimized or hidden window still counts as a window.
 

@@ -56,4 +56,9 @@ if ! verify "$destination"; then
     [[ ! -d "$stage_dir/previous.app" ]] || mv "$stage_dir/previous.app" "$destination"
     exit 1
 fi
+# Keep only this install's backup: remove backups left by earlier installs.
+for old in "$parent_dir"/.taskbar-install.*; do
+    [[ "$old" != "$stage_dir" && -d "$old/previous.app" ]] || continue
+    if [[ "$(ls -A "$old")" == previous.app ]]; then rm -rf "$old"; fi
+done
 printf 'Installed tested bundle: %s\n' "$destination"

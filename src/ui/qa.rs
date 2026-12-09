@@ -52,16 +52,16 @@ pub(super) fn run(state: &Shared, count: usize) -> bool {
     eprintln!("Native UI check: fixture handlers");
     {
         let mut s = state.borrow_mut();
-        s.config.pins.clear();
-        s.config.blacklist.clear();
-        s.config.show_start = true;
-        s.config.show_titles = true;
-        s.config.show_badges = true;
-        s.config.all_displays = true;
-        s.config.hidden_displays.clear();
-        s.config.main_only = false;
-        s.config.center = false;
-        s.config.resize_overlap = false;
+        s.config_mut().pins.clear();
+        s.config_mut().blacklist.clear();
+        s.config_mut().show_start = true;
+        s.config_mut().show_titles = true;
+        s.config_mut().show_badges = true;
+        s.config_mut().all_displays = true;
+        s.config_mut().hidden_displays.clear();
+        s.config_mut().main_only = false;
+        s.config_mut().center = false;
+        s.config_mut().resize_overlap = false;
         Rc::make_mut(&mut s.snapshot).trusted = true;
         Rc::make_mut(&mut s.snapshot)
             .badges
@@ -334,14 +334,14 @@ fn check_native_tab_order(state: &Shared) -> serde_json::Value {
     for reset in [false, true] {
         {
             let mut s = state.borrow_mut();
-            s.config.compact_related_windows = true;
-            s.config.show_tabs = true;
-            s.config.main_only = false;
-            s.config.all_displays = true;
-            s.config.blacklist.clear();
-            s.config.hidden_displays.clear();
+            s.config_mut().compact_related_windows = true;
+            s.config_mut().show_tabs = true;
+            s.config_mut().main_only = false;
+            s.config_mut().all_displays = true;
+            s.config_mut().blacklist.clear();
+            s.config_mut().hidden_displays.clear();
             s.hidden_now.clear();
-            s.config.reset_space_order = reset;
+            s.config_mut().reset_space_order = reset;
             s.snapshot = Rc::new(snapshot(10));
             s.order = vec![3, 10, 1];
             s.known_spaces = HashMap::from([(3, true), (10, true), (1, true)]);
@@ -390,7 +390,7 @@ fn check_native_tab_order(state: &Shared) -> serde_json::Value {
 }
 
 fn check_chrome_profiles(state: &Shared) -> serde_json::Value {
-    use crate::chrome_profiles::{AVATAR_SIDE, Browser, Catalog, Profile};
+    use crate::chrome_profiles::{AVATAR_SIDE, Browser, Catalog, Mode, Profile};
     let saved = {
         let mut s = state.borrow_mut();
         (
@@ -398,20 +398,30 @@ fn check_chrome_profiles(state: &Shared) -> serde_json::Value {
             s.snapshot.clone(),
             s.order.clone(),
             std::mem::take(&mut s.profile_badges),
+            std::mem::take(&mut s.activity),
         )
     };
-    let profile = |folder: &str, name: &str, color: u32, picture: bool| Profile {
-        folder: folder.into(),
-        name: name.into(),
-        color,
-        picture_file: None,
-        pixels: picture.then(|| {
-            [color as u8, (color >> 8) as u8, (color >> 16) as u8, 255]
-                .repeat(AVATAR_SIDE * AVATAR_SIDE)
-                .into()
-        }),
+    let profile = |folder: &str, name: &str, color: u32, picture: bool| {
+        std::sync::Arc::new(Profile {
+            folder: folder.into(),
+            name: name.into(),
+            color,
+            picture_file: None,
+            pixels: picture.then(|| {
+                [color as u8, (color >> 8) as u8, (color >> 16) as u8, 255]
+                    .repeat(AVATAR_SIDE * AVATAR_SIDE)
+                    .into()
+            }),
+        })
     };
     let cache_lifecycle = {
+        let badge = |cache: &mut chrome_profiles::Service, bundle: &str, title: &str| {
+            let (image, identity) = cache.badge(bundle, title).unwrap();
+            let chrome_profiles::Identity::Profile(profile) = identity else {
+                panic!("Expected a matched profile");
+            };
+            (image, profile)
+        };
         let cases = [
             (
                 Browser::Stable,
@@ -445,10 +455,10 @@ fn check_chrome_profiles(state: &Shared) -> serde_json::Value {
         cache.install(catalogs.clone());
         let originals: Vec<_> = cases
             .iter()
-            .map(|(_, bundle, title)| cache.badge(bundle, title).unwrap())
+            .map(|(_, bundle, title)| badge(&mut cache, bundle, title))
             .collect();
-        let separate = originals.iter().enumerate().all(|(i, (image, name))| {
-            name.as_ref() == "Alex"
+        let separate = originals.iter().enumerate().all(|(i, (image, profile))| {
+            profile.name == "Alex"
                 && originals[..i]
                     .iter()
                     .all(|(other, _)| !std::ptr::eq(&**image, &**other))
@@ -458,15 +468,16 @@ fn check_chrome_profiles(state: &Shared) -> serde_json::Value {
         let shared = cases
             .iter()
             .zip(&originals)
-            .all(|((_, bundle, title), (image, name))| {
-                let (next_image, next_name) = cache.badge(bundle, title).unwrap();
-                std::ptr::eq(&**image, &*next_image) && std::sync::Arc::ptr_eq(name, &next_name)
+            .all(|((_, bundle, title), (image, profile))| {
+                let (next_image, next_profile) = badge(&mut cache, bundle, title);
+                std::ptr::eq(&**image, &*next_image)
+                    && std::sync::Arc::ptr_eq(profile, &next_profile)
             });
-        catalogs[0].profiles[0].color ^= 1;
+        std::sync::Arc::make_mut(&mut catalogs[0].profiles[0]).color ^= 1;
         cache.install(catalogs);
-        let updated = cache.badge(cases[3].1, cases[3].2).unwrap();
+        let updated = badge(&mut cache, cases[3].1, cases[3].2);
         let replaced = !std::ptr::eq(&*updated.0, &*originals[3].0);
-        let name = std::sync::Arc::downgrade(&originals[0].1);
+        let profile = std::sync::Arc::downgrade(&originals[0].1);
         cache.install(vec![]);
         drop(originals);
         drop(updated);
@@ -474,20 +485,84 @@ fn check_chrome_profiles(state: &Shared) -> serde_json::Value {
             && shared
             && replaced
             && cache.diagnostics()["cached_badges"] == 0
-            && name.upgrade().is_none()
+            && profile.upgrade().is_none()
+    };
+    let mode_cache = {
+        let mut cache = chrome_profiles::Service::default();
+        let mut shared = true;
+        for (suffix, mode) in [
+            (" (Incognito)", Mode::Incognito),
+            (" (Guest)", Mode::Guest),
+            (" (Isolated)", Mode::Isolated),
+        ] {
+            let mut first: Option<Retained<NSImage>> = None;
+            for (bundle, name) in [
+                ("com.google.Chrome", "Chrome"),
+                ("com.google.Chrome.beta", "Chrome Beta"),
+                ("com.google.Chrome.dev", "Chrome Dev"),
+                ("com.google.Chrome.canary", "Chrome Canary"),
+            ] {
+                let title = format!("QA - Google {name}{suffix}");
+                let (image, identity) = cache.badge(bundle, &title).unwrap();
+                shared &=
+                    matches!(identity, chrome_profiles::Identity::Mode(actual) if actual == mode);
+                if let Some(first) = &first {
+                    shared &= std::ptr::eq(&*image, &**first);
+                } else {
+                    first = Some(image);
+                }
+            }
+        }
+        // Without readable profile data, the title still names the profile.
+        let titled = |cache: &mut chrome_profiles::Service| {
+            cache
+                .badge("com.google.Chrome", "QA - Google Chrome - Work")
+                .map(|(image, identity)| match identity {
+                    chrome_profiles::Identity::Profile(p) if p.name == "Work" => Some(image),
+                    _ => None,
+                })
+        };
+        let first = titled(&mut cache).flatten();
+        shared &= first.is_some()
+            && titled(&mut cache)
+                .flatten()
+                .zip(first)
+                .is_some_and(|(a, b)| std::ptr::eq(&*a, &*b))
+            && cache
+                .badge("com.google.Chrome", "QA - Google Chrome")
+                .is_none()
+            && cache.diagnostics()["title_badges"] == 1;
+        cache.install(vec![Catalog {
+            browser: Browser::Stable,
+            profiles: vec![
+                profile("Default", "Alex", 0xff3478bc, false),
+                profile("Profile 1", "Alex", 0xff3478bc, false),
+            ],
+        }]);
+        shared &= cache.diagnostics()["title_badges"] == 0;
+        // An ambiguous profile gets no badge rather than a placeholder.
+        shared &= cache
+            .badge("com.google.Chrome", "QA - Google Chrome - Alex")
+            .is_none();
+        shared &= cache
+            .badge("org.mozilla.firefox", "QA (Incognito)")
+            .is_none();
+        let bounded = cache.diagnostics()["mode_badges"] == 3;
+        let released = cache.poll(&[], true) && cache.diagnostics()["mode_badges"] == 0;
+        shared && bounded && released
     };
     {
         let mut s = state.borrow_mut();
-        s.config.chrome_profile_badges = true;
-        s.config.compact_related_windows = false;
-        s.config.show_titles = true;
-        s.config.scale = 100.0;
-        s.config.max_width = 235.0;
-        s.config.main_only = false;
-        s.config.blacklist.clear();
-        s.config.hidden_displays.clear();
+        s.config_mut().chrome_profile_badges = true;
+        s.config_mut().compact_related_windows = false;
+        s.config_mut().show_titles = true;
+        s.config_mut().scale = 100.0;
+        s.config_mut().max_width = 120.0;
+        s.config_mut().main_only = false;
+        s.config_mut().blacklist.clear();
+        s.config_mut().hidden_displays.clear();
         s.hidden_now.clear();
-        s.config.show_tabs = true;
+        s.config_mut().show_tabs = true;
         s.profile_badges.install(vec![Catalog {
             browser: Browser::Stable,
             profiles: vec![
@@ -496,12 +571,17 @@ fn check_chrome_profiles(state: &Shared) -> serde_json::Value {
                 profile("Profile 2", "School", 0xff56843d, false),
             ],
         }]);
-        Rc::make_mut(&mut s.snapshot).windows = (1..=6)
+        Rc::make_mut(&mut s.snapshot).windows = (1..=12)
             .map(|id| Window {
                 id,
                 pid: 1,
                 app: "Google Chrome".into(),
-                bundle: "com.google.Chrome".into(),
+                bundle: if id == 12 {
+                    "org.mozilla.firefox"
+                } else {
+                    "com.google.Chrome"
+                }
+                .into(),
                 path: "/Applications/Google Chrome.app".into(),
                 title: match id {
                     1 => "Home - Google Chrome - Alex",
@@ -509,7 +589,13 @@ fn check_chrome_profiles(state: &Shared) -> serde_json::Value {
                     3 => "Minimized - Google Chrome - Alex",
                     4 => "School - Google Chrome - School",
                     5 => "Private - Google Chrome (Incognito)",
-                    _ => "Unknown - Google Chrome - Other",
+                    6 => "Unknown - Google Chrome - Other",
+                    7 => "Guest - Google Chrome (Guest)",
+                    8 => "Managed - Google Chrome (Isolated)",
+                    9 => "Unnamed profile - Google Chrome",
+                    10 => "Dialog (Incognito)",
+                    11 => "",
+                    _ => "Other browser",
                 }
                 .into(),
                 minimized: id == 3,
@@ -519,12 +605,12 @@ fn check_chrome_profiles(state: &Shared) -> serde_json::Value {
                 ..Window::default()
             })
             .collect();
-        s.order = (1..=6).collect();
+        s.order = (1..=12).collect();
     }
     render(state);
     let buttons = || {
         let s = state.borrow();
-        (1..=6)
+        (1..=12)
             .map(|id| s.bars[0].buttons[&Action::Window(id)].clone())
             .collect::<Vec<_>>()
     };
@@ -536,8 +622,13 @@ fn check_chrome_profiles(state: &Shared) -> serde_json::Value {
             .as_ref()
             .map(|i| std::ptr::from_ref(&**i))
     };
-    let mapped = bs[..4].iter().all(|b| image(b).is_some())
-        && bs[4..].iter().all(|b| image(b).is_none())
+    // Windows 6, 9, 10 and 11 have no identifiable profile and so no badge.
+    let unidentified = [5, 8, 9, 10];
+    let mapped = bs[..11]
+        .iter()
+        .enumerate()
+        .all(|(index, b)| image(b).is_some() != unidentified.contains(&index))
+        && image(&bs[11]).is_none()
         && image(&bs[0]) == image(&bs[2])
         && image(&bs[0]) != image(&bs[1])
         && bs[1]
@@ -545,6 +636,22 @@ fn check_chrome_profiles(state: &Shared) -> serde_json::Value {
             .unwrap()
             .to_string()
             .contains("Chrome profile: Alex (Work)");
+    let modes = [
+        (4, "Chrome: Incognito"),
+        (6, "Chrome: Guest"),
+        (7, "Chrome: Isolated mode"),
+    ]
+    .iter()
+    .all(|(index, label)| {
+        let tooltip = bs[*index].toolTip().unwrap().to_string();
+        tooltip.contains(label) && !tooltip.contains("Chrome profile:")
+    }) && unidentified.iter().all(|index| {
+        !bs[*index]
+            .toolTip()
+            .unwrap()
+            .to_string()
+            .contains("\nChrome")
+    }) && image(&bs[4]) != image(&bs[6]);
     let created = state.borrow().performance.buttons_created;
     for _ in 0..100 {
         render(state);
@@ -554,6 +661,42 @@ fn check_chrome_profiles(state: &Shared) -> serde_json::Value {
             .iter()
             .zip(&bs)
             .all(|(a, b)| std::ptr::eq(&**a, &**b) && image(a) == image(b));
+    let mut transitions = true;
+    for (title, source) in [
+        ("Private - Google Chrome (Incognito)", 4),
+        ("Guest - Google Chrome (Guest)", 6),
+        ("Managed - Google Chrome (Isolated)", 7),
+        ("Unknown - Google Chrome - Other", 5),
+        ("Home - Google Chrome - Alex", 2),
+    ] {
+        Rc::make_mut(&mut state.borrow_mut().snapshot).windows[0].title = title.into();
+        render(state);
+        transitions &=
+            image(&buttons()[0]) == image(&bs[source]) && std::ptr::eq(&*buttons()[0], &*bs[0]);
+    }
+    let initial = vec![11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 12];
+    let expected = [3, 1, 2, 4, 5, 7, 8, 11, 10, 9, 6, 12];
+    let before_sort = {
+        let mut s = state.borrow_mut();
+        s.config_mut().app_order.clear();
+        s.order = initial.clone();
+        (s.snapshot.clone(), s.performance.commands.get())
+    };
+    let mut badge_groups = true;
+    for _ in 0..20 {
+        autoreleasepool(|_| dispatch(state, Action::Sort));
+        badge_groups &= state.borrow().order == expected;
+    }
+    let mut displayed: Vec<_> = buttons()
+        .iter()
+        .enumerate()
+        .map(|(index, button)| (button.frame().origin.x, index as u32 + 1))
+        .collect();
+    displayed.sort_by(|a, b| a.0.total_cmp(&b.0));
+    badge_groups &= displayed.iter().map(|(_, id)| *id).eq(expected)
+        && state.borrow().performance.buttons_created == created
+        && Rc::ptr_eq(&state.borrow().snapshot, &before_sort.0)
+        && state.borrow().performance.commands.get() == before_sort.1;
     let bounds_ok = |b: &ActionButton| {
         chrome_profiles::frame(b).is_some_and(|f| {
             f.origin.x >= 0.0
@@ -563,7 +706,11 @@ fn check_chrome_profiles(state: &Shared) -> serde_json::Value {
                 && f.size.width <= 12.0
         })
     };
-    let bounds = bs[..4].iter().all(|b| bounds_ok(b));
+    let bounds = bs[..11].iter().all(|b| bounds_ok(b));
+    let saved_icon = bs[0].image();
+    bs[0].setImage(None);
+    let missing_icon = bounds_ok(&bs[0]);
+    bs[0].setImage(saved_icon.as_deref());
     let root = state.borrow().bars[0].root.clone();
     let panel = state.borrow().bars[0].panel.clone();
     let f = chrome_profiles::frame(&bs[0]).unwrap();
@@ -580,22 +727,28 @@ fn check_chrome_profiles(state: &Shared) -> serde_json::Value {
     let close_target =
         hover_close::tile_at(&state.borrow().bars[0], panel.convertPointToScreen(point)) == Some(1);
     let screenshot = render_fixture_view(&root, "chrome-profile-badges.png");
-    state.borrow_mut().config.show_titles = false;
-    state.borrow_mut().config.scale = 60.0;
+    state.borrow_mut().config_mut().show_titles = false;
+    state.borrow_mut().config_mut().scale = 60.0;
     render(state);
     let scaled_height = state.borrow().bars[0].panel.frame().size.height;
     // AppKit rounds window frames to display pixels at fractional scales.
-    let narrow = buttons()[..4].iter().all(|b| bounds_ok(b)) && (scaled_height - 19.2).abs() < 1.0;
-    state.borrow_mut().config.chrome_profile_badges = false;
+    let narrow = buttons()[..11].iter().all(|b| bounds_ok(b)) && (scaled_height - 19.2).abs() < 1.0;
+    state.borrow_mut().config_mut().chrome_profile_badges = false;
     render(state);
     let disabled = buttons().iter().all(|b| image(b).is_none());
+    state.borrow_mut().order = initial.clone();
+    dispatch(state, Action::Sort);
+    let disabled_sort = state.borrow().order == initial;
     {
         let mut s = state.borrow_mut();
-        (s.config, s.snapshot, s.order, s.profile_badges) = saved;
+        (s.config, s.snapshot, s.order, s.profile_badges, s.activity) = saved;
     }
     render(state);
-    serde_json::json!({"passed":cache_lifecycle&&mapped&&reused&&bounds&&hit&&close_target&&screenshot&&narrow&&disabled,
+    serde_json::json!({"passed":cache_lifecycle&&mode_cache&&mapped&&modes&&transitions&&reused&&badge_groups&&bounds&&missing_icon&&hit&&close_target&&screenshot&&narrow&&disabled&&disabled_sort,
         "cache_refresh_and_release":cache_lifecycle,
+        "bounded_shared_mode_badges":mode_cache,"private_and_unknown_modes":modes,
+        "mode_transitions":transitions,"missing_app_icon":missing_icon,
+        "stable_badge_sort":badge_groups,"disabled_badges_preserve_sort":disabled_sort,
         "profile_mapping":mapped,"shared_images_and_controls":reused,"badge_bounds":bounds,
         "badge_hit_target":hit,"hover_close_target":close_target,"synthetic_screenshot":screenshot,
         "icon_only_scaled_bounds":narrow,"scaled_panel_height":scaled_height,"disabled_clears_images":disabled})
@@ -614,16 +767,16 @@ fn check_related_windows(state: &Shared) -> serde_json::Value {
     };
     {
         let mut s = state.borrow_mut();
-        s.config.compact_related_windows = true;
-        s.config.blacklist.clear();
-        s.config.hidden_displays.clear();
-        s.config.main_only = false;
+        s.config_mut().compact_related_windows = true;
+        s.config_mut().blacklist.clear();
+        s.config_mut().hidden_displays.clear();
+        s.config_mut().main_only = false;
         s.hidden_now.clear();
-        s.config.show_tabs = true;
-        s.config.show_titles = true;
-        s.config.max_width = 200.0;
-        s.config.all_displays = true;
-        s.config.scale = 100.0;
+        s.config_mut().show_tabs = true;
+        s.config_mut().show_titles = true;
+        s.config_mut().max_width = 200.0;
+        s.config_mut().all_displays = true;
+        s.config_mut().scale = 100.0;
         s.pending_focus = None;
         Rc::make_mut(&mut s.snapshot).windows = (1..=9)
             .map(|id| Window {
@@ -729,9 +882,9 @@ fn check_related_windows(state: &Shared) -> serde_json::Value {
     let screenshot = render_fixture_view(&root, "related-bubbles.png");
     {
         let mut s = state.borrow_mut();
-        s.config.scale = 60.0;
-        s.config.max_width = 60.0;
-        s.config.show_titles = false;
+        s.config_mut().scale = 60.0;
+        s.config_mut().max_width = 60.0;
+        s.config_mut().show_titles = false;
     }
     render(state);
     let narrow = {
@@ -743,9 +896,9 @@ fn check_related_windows(state: &Shared) -> serde_json::Value {
     };
     {
         let mut s = state.borrow_mut();
-        s.config.scale = 100.0;
-        s.config.max_width = 200.0;
-        s.config.show_titles = true;
+        s.config_mut().scale = 100.0;
+        s.config_mut().max_width = 200.0;
+        s.config_mut().show_titles = true;
         Rc::make_mut(&mut s.snapshot)
             .windows
             .retain(|w| w.id == 1 || w.id == 2);
@@ -920,7 +1073,7 @@ fn check_system_features(state: &Shared) -> serde_json::Value {
     state.borrow_mut().received_snapshot = false;
     system_action(state, crate::system_actions::SystemAction::Sort);
     let sort_defers = state.borrow().pending_system_sort && !state.borrow().received_snapshot;
-    state.borrow_mut().config.show_menubar = false;
+    state.borrow_mut().config_mut().show_menubar = false;
     system_action(state, crate::system_actions::SystemAction::Hide);
     let hide = state.borrow().config.hidden_displays.len() == screens().len()
         && state.borrow().config.show_menubar;
@@ -946,21 +1099,23 @@ fn check_start_search(state: &Shared) -> serde_json::Value {
     let saved = {
         let mut s = state.borrow_mut();
         let saved = (s.config.clone(), s.apps.clone());
-        s.apps = ["Éditor", "Terminal", "東京"]
-            .iter()
-            .enumerate()
-            .map(|(i, name)| Application {
-                name: (*name).into(),
-                bundle: format!("qa.search.{i}"),
-                path: String::new(),
-            })
-            .collect();
-        s.config.pins = vec![crate::config::Pin {
+        s.apps = Rc::new(
+            ["Éditor", "Terminal", "東京"]
+                .iter()
+                .enumerate()
+                .map(|(i, name)| Application {
+                    name: (*name).into(),
+                    bundle: format!("qa.search.{i}"),
+                    path: String::new(),
+                })
+                .collect(),
+        );
+        s.config_mut().pins = vec![crate::config::Pin {
             bundle: "qa.search.1".into(),
             action: "launchOrActivateApp".into(),
         }];
-        s.config.recent = vec!["qa.search.0".into()];
-        s.config.app_order = vec!["qa.search.1".into()];
+        s.config_mut().recent = vec!["qa.search.0".into()];
+        s.config_mut().app_order = vec!["qa.search.1".into()];
         s.last_catalog = Instant::now();
         saved
     };
@@ -1007,7 +1162,7 @@ fn check_start_search(state: &Shared) -> serde_json::Value {
         let actual: Vec<_> = menu
             .choices
             .iter()
-            .filter_map(|action| match action {
+            .filter_map(|button| match &button.ivars().action {
                 Action::Pin(bundle, _)
                 | Action::Blacklist(bundle)
                 | Action::AppendOrderApp(bundle) => Some(bundle.as_str()),
@@ -1027,6 +1182,16 @@ fn check_start_search(state: &Shared) -> serde_json::Value {
         {
             unchanged_reuses += 1;
         }
+        for direction in [isize::MAX, isize::MIN] {
+            move_start_selection(state, direction);
+            let selected = state.borrow().start.as_ref().unwrap().selected;
+            let expected = if direction > 0 {
+                expected.len().saturating_sub(1)
+            } else {
+                0
+            };
+            *checks.last_mut().unwrap() &= selected == expected;
+        }
     }
     let mut s = state.borrow_mut();
     if let Some(menu) = s.start.take() {
@@ -1040,8 +1205,8 @@ fn check_start_search(state: &Shared) -> serde_json::Value {
 fn check_snapshot_updates(state: &Shared, count: usize) -> serde_json::Value {
     // This final workload uses only synthetic records and the hidden preview.
     let mut s = state.borrow_mut();
-    s.config.thumbnails = true;
-    s.config.reset_space_order = true;
+    s.config_mut().thumbnails = true;
+    s.config_mut().reset_space_order = true;
     s.pending_focus = None;
     s.hover = None;
     s.preview_id = None;
@@ -1051,7 +1216,7 @@ fn check_snapshot_updates(state: &Shared, count: usize) -> serde_json::Value {
         .into_iter()
         .flat_map(|windows| [true, false].map(|thumbnails| (windows, thumbnails)))
     {
-        s.config.thumbnails = thumbnails;
+        s.config_mut().thumbnails = thumbnails;
         s.order.clear();
         s.known_spaces.clear();
         s.activity = crate::window_order::Activity::default();
@@ -1105,7 +1270,7 @@ fn check_snapshot_updates(state: &Shared, count: usize) -> serde_json::Value {
         }
         cases.push(serde_json::json!({"windows":windows,"thumbnails":thumbnails,"passed":correct,"unchanged_snapshot":timing.json(),"changed_snapshot":changed_timing.json()}));
     }
-    s.config.thumbnails = true;
+    s.config_mut().thumbnails = true;
     let mut next = s.snapshot.as_ref().clone();
     next.windows.truncate(3);
     apply_snapshot(&mut s, next);
@@ -1200,7 +1365,7 @@ fn check_snapshot_updates(state: &Shared, count: usize) -> serde_json::Value {
     next.screen_allowed = true;
     apply_snapshot(&mut s, next);
     seed(&mut s);
-    s.config.thumbnails = false;
+    s.config_mut().thumbnails = false;
     let next = s.snapshot.as_ref().clone();
     apply_snapshot(&mut s, next);
     let disabled_cleanup = released(&s);
@@ -1209,7 +1374,7 @@ fn check_snapshot_updates(state: &Shared, count: usize) -> serde_json::Value {
     let next = s.snapshot.as_ref().clone();
     apply_snapshot(&mut s, next);
     let cache_cleanup = released(&s);
-    s.config.thumbnails = true;
+    s.config_mut().thumbnails = true;
     seed(&mut s);
     let mut next = s.snapshot.as_ref().clone();
     next.windows.retain(|w| w.id != 2);
@@ -1235,10 +1400,10 @@ fn check_presentation_updates(state: &Shared) -> serde_json::Value {
         let mut s = state.borrow_mut();
         let saved = (s.config.clone(), s.snapshot.clone(), s.pending_focus);
         s.pending_focus = None;
-        s.config.indicate_minimized = true;
-        s.config.indicate_hidden = true;
-        s.config.show_hidden = true;
-        s.config.show_all_spaces = true;
+        s.config_mut().indicate_minimized = true;
+        s.config_mut().indicate_hidden = true;
+        s.config_mut().show_hidden = true;
+        s.config_mut().show_all_spaces = true;
         saved
     };
     let mut cases = Vec::new();
@@ -1267,9 +1432,9 @@ fn check_presentation_updates(state: &Shared) -> serde_json::Value {
         };
         {
             let mut s = state.borrow_mut();
-            s.config.show_titles = show_titles;
-            s.config.theme = theme.into();
-            s.config.font_size = 13.0 + i as f64 * 0.25;
+            s.config_mut().show_titles = show_titles;
+            s.config_mut().theme = theme.into();
+            s.config_mut().font_size = 13.0 + i as f64 * 0.25;
             if i % 2 == 0 {
                 Rc::make_mut(&mut s.snapshot)
                     .badges
@@ -1357,15 +1522,15 @@ fn check_presentation_updates(state: &Shared) -> serde_json::Value {
 fn check_sort(state: &Shared) -> serde_json::Value {
     {
         let mut s = state.borrow_mut();
-        s.config.show_sort = true;
-        s.config.compact_related_windows = false;
-        s.config.group_by_app = true;
-        s.config.pins = vec![Pin {
+        s.config_mut().show_sort = true;
+        s.config_mut().compact_related_windows = false;
+        s.config_mut().group_by_app = true;
+        s.config_mut().pins = vec![Pin {
             bundle: "com.apple.finder".into(),
             action: "launchOrActivateApp".into(),
         }];
-        s.config.app_order = vec!["com.apple.Safari".into(), "com.apple.TextEdit".into()];
-        s.config.app_order_initialized = true;
+        s.config_mut().app_order = vec!["com.apple.Safari".into(), "com.apple.TextEdit".into()];
+        s.config_mut().app_order_initialized = true;
         Rc::make_mut(&mut s.snapshot).windows = (1..=5)
             .map(|id| Window {
                 id,
@@ -1394,7 +1559,10 @@ fn check_sort(state: &Shared) -> serde_json::Value {
             let State {
                 activity, snapshot, ..
             } = &mut *s;
-            activity.observe(&snapshot.windows);
+            activity.observe(
+                &snapshot.windows,
+                &snapshot.windows.iter().map(|w| w.id).collect(),
+            );
         }
         s.pending_focus = None;
         s.order = vec![3, 4, 1, 5, 2];
@@ -1491,7 +1659,7 @@ fn check_sort(state: &Shared) -> serde_json::Value {
         in_bounds && render_fixture_view(&p.panel.contentView().unwrap(), "sort-order-editor.png")
     };
     // Stress the full bounded order list; all rows remain reachable in the scroll view.
-    state.borrow_mut().config.app_order = (0..crate::window_order::MAX_APPS)
+    state.borrow_mut().config_mut().app_order = (0..crate::window_order::MAX_APPS)
         .map(|i| format!("qa.app.{i}"))
         .collect();
     build_preferences(state, 10);
@@ -1545,10 +1713,10 @@ fn check_pins(state: &Shared) -> serde_json::Value {
         .collect();
     {
         let mut s = state.borrow_mut();
-        s.config.pins = configured.clone();
-        s.config.all_displays = false;
-        s.config.show_hidden = false;
-        s.config.blacklist = vec![bundles[1].into()];
+        s.config_mut().pins = configured.clone();
+        s.config_mut().all_displays = false;
+        s.config_mut().show_hidden = false;
+        s.config_mut().blacklist = vec![bundles[1].into()];
         Rc::make_mut(&mut s.snapshot).windows.clear();
         s.pending_focus = None;
     }
@@ -1664,7 +1832,7 @@ fn check_focus_clicks(state: &Shared) -> serde_json::Value {
             w.minimized = false;
         }
         s.pending_focus = None;
-        s.config.click_hides_app = false;
+        s.config_mut().click_hides_app = false;
         saved
     };
     render(state);
@@ -1714,7 +1882,7 @@ fn check_focus_clicks(state: &Shared) -> serde_json::Value {
         let mut s = state.borrow_mut();
         Rc::make_mut(&mut s.snapshot).windows = windows;
         s.pending_focus = pending;
-        s.config.click_hides_app = hides;
+        s.config_mut().click_hides_app = hides;
     }
     render(state);
     serde_json::json!({"passed":stale_focus_reactivates && repeat_pending_reactivates && minimized_reactivates && confirmed_focus_toggles && hidden_reactivates && font_size_changes,"stale_focus_reactivates":stale_focus_reactivates,"repeat_pending_reactivates":repeat_pending_reactivates,"minimized_reactivates":minimized_reactivates,"confirmed_focus_toggles":confirmed_focus_toggles,"hidden_reactivates":hidden_reactivates,"font_size_changes":font_size_changes})
@@ -1847,7 +2015,7 @@ fn check_cursor_and_clicks(state: &Shared) -> serde_json::Value {
         && !task_button_visible(&buttons[&Action::Window(1)], &scroll);
     passed &= warming_visible_only;
     for dragging in [false, true] {
-        state.borrow_mut().config.task_dragging = dragging;
+        state.borrow_mut().config_mut().task_dragging = dragging;
         let order = state.borrow().order.clone();
         let point =
             button.convertPoint_toView(NSPoint::new(button.bounds().size.width / 2.0, 16.0), None);
@@ -1862,7 +2030,7 @@ fn check_cursor_and_clicks(state: &Shared) -> serde_json::Value {
         motion_clicks += usize::from(clicked);
         passed &= clicked;
     }
-    state.borrow_mut().config.task_dragging = true;
+    state.borrow_mut().config_mut().task_dragging = true;
     let other = &buttons[&Action::Window(63)];
     let from =
         button.convertPoint_toView(NSPoint::new(button.bounds().size.width / 2.0, 16.0), None);
@@ -1894,8 +2062,8 @@ fn check_minimized_preview(state: &Shared) -> serde_json::Value {
     let image = platform::Image(Retained::into_raw(bitmap).cast());
     let (number, anchor) = {
         let mut s = state.borrow_mut();
-        s.config.thumbnails = true;
-        s.config.hover_ms = 0;
+        s.config_mut().thumbnails = true;
+        s.config_mut().hover_ms = 0;
         Rc::make_mut(&mut s.snapshot).screen_allowed = true;
         for w in &mut Rc::make_mut(&mut s.snapshot).windows {
             w.minimized = w.id == 63 || w.id == 64;
@@ -1940,9 +2108,9 @@ fn check_minimized_preview(state: &Shared) -> serde_json::Value {
             (17.0, 130.0, true, "東京 👩🏽‍💻"),
             (13.0, 100.0, false, "Renamed preview"),
         ] {
-            s.config.thumbnail_font = font;
-            s.config.thumbnail_scale = scale;
-            s.config.thumbnail_titles = visible;
+            s.config_mut().thumbnail_font = font;
+            s.config_mut().thumbnail_scale = scale;
+            s.config_mut().thumbnail_titles = visible;
             Rc::make_mut(&mut s.snapshot)
                 .windows
                 .iter_mut()
@@ -1964,9 +2132,9 @@ fn check_minimized_preview(state: &Shared) -> serde_json::Value {
             correct &= std::ptr::eq(&*native_title, &*p.title.stringValue())
                 && std::ptr::eq(&*native_font, &*p.title.font().unwrap());
         }
-        s.config.thumbnail_font = saved.0;
-        s.config.thumbnail_scale = saved.1;
-        s.config.thumbnail_titles = saved.2;
+        s.config_mut().thumbnail_font = saved.0;
+        s.config_mut().thumbnail_scale = saved.1;
+        s.config_mut().thumbnail_titles = saved.2;
         Rc::make_mut(&mut s.snapshot)
             .windows
             .iter_mut()

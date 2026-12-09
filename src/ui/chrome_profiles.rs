@@ -1,6 +1,8 @@
 //! Shared profile badges. File reads and PNG decoding stay off the UI thread.
 use super::*;
-use crate::chrome_profiles::{AVATAR_SIDE, Browser, Browsers, Catalog, Profile};
+use crate::chrome_profiles::{
+    AVATAR_SIDE, Browser, Browsers, Catalog, MAX_PROFILES, Mode, Profile,
+};
 use block2::RcBlock;
 use objc2_core_foundation::CFData;
 use objc2_core_graphics::{
@@ -9,14 +11,21 @@ use objc2_core_graphics::{
 };
 use std::sync::Arc;
 struct Cached {
-    source: Profile,
+    source: Arc<Profile>,
     image: Retained<NSImage>,
+}
+pub(super) enum Identity {
+    Profile(Arc<Profile>),
+    Mode(Mode),
 }
 type FileWorker = (mpsc::SyncSender<Browsers>, mpsc::Receiver<Vec<Catalog>>);
 #[derive(Default)]
 pub(super) struct Service {
     catalogs: Vec<Catalog>,
     images: [Vec<Cached>; 4],
+    /// Badges named by window titles while a browser's profile data is unreadable.
+    title_images: [Vec<Cached>; 4],
+    mode_images: [Option<Retained<NSImage>>; 4],
     worker: Option<FileWorker>,
     requested: Browsers,
     next: Option<Instant>,
@@ -35,21 +44,25 @@ impl Service {
         }
         let empty = active.iter().all(Option::is_none);
         let mut changed = false;
-        if empty && !self.catalogs.is_empty() {
+        if empty
+            && (!self.catalogs.is_empty()
+                || self.mode_images.iter().any(Option::is_some)
+                || self.title_images.iter().any(|images| !images.is_empty()))
+        {
+            self.title_images = Default::default();
             self.install(vec![]);
+            self.mode_images = Default::default();
             changed = true;
         }
         if let Some((_, rx)) = &self.worker
             && let Ok(catalogs) = rx.try_recv()
         {
             self.pending = false;
-            if active == self.requested {
-                if self.catalogs != catalogs {
-                    self.install(catalogs);
-                    changed = true;
-                }
-            } else {
+            if active != self.requested {
                 self.next = None;
+            } else if self.catalogs != catalogs {
+                self.install(catalogs);
+                changed = true;
             }
         }
         if (active != self.requested
@@ -78,11 +91,13 @@ impl Service {
                 else {
                     return false;
                 };
-                // Keep the image but share the current catalog's name.
-                cached.source.name = profile.name.clone();
+                cached.source = profile.clone();
                 true
             });
             images.shrink_to_fit();
+            if catalog.is_some() {
+                self.title_images[browser] = Vec::new();
+            }
         }
         self.catalogs = catalogs;
     }
@@ -93,6 +108,8 @@ impl Service {
             "photos": profiles.clone().filter(|p| p.pixels.is_some()).count(),
             "pixel_bytes": profiles.filter_map(|p| p.pixels.as_ref()).map(|p| p.len()).sum::<usize>(),
             "cached_badges": self.images.iter().map(Vec::len).sum::<usize>(),
+            "mode_badges": self.mode_images.iter().flatten().count(),
+            "title_badges": self.title_images.iter().map(Vec::len).sum::<usize>(),
             "pending": self.pending,
         })
     }
@@ -100,16 +117,19 @@ impl Service {
         &mut self,
         bundle: &str,
         title: &str,
-    ) -> Option<(Retained<NSImage>, Arc<str>)> {
+    ) -> Option<(Retained<NSImage>, Identity)> {
         let browser = Browser::for_bundle(bundle)?;
-        let profile = self
-            .catalogs
-            .iter()
-            .find(|c| c.browser == browser)?
-            .profile_for_title(title)?;
+        if let Some(mode) = browser.mode(title) {
+            return Some(self.mode_badge(mode));
+        }
+        let Some(catalog) = self.catalog(browser) else {
+            return self.title_badge(browser, title);
+        };
+        // An unidentified window gets no badge rather than a placeholder.
+        let profile = catalog.profile_for_title(title)?.clone();
         // install removes badges whose source profile changed.
-        // Each browser has at most 32 profiles. Borrow their existing folders
-        // instead of allocating a second cache key on every redraw.
+        // Each browser has at most 32 profiles. Share their complete records
+        // with the file worker and cache instead of copying their strings.
         let images = &mut self.images[browser as usize];
         let index = images
             .iter()
@@ -119,13 +139,116 @@ impl Service {
                 images.reserve_exact(1);
                 images.push(Cached {
                     source: profile.clone(),
-                    image: make_badge(profile),
+                    image: make_badge(&profile),
                 });
                 index
             });
         let cached = &images[index];
-        Some((cached.image.clone(), profile.name.clone()))
+        Some((cached.image.clone(), Identity::Profile(profile)))
     }
+    /// macOS can keep other apps out of Chrome's profile folder. Chrome's title
+    /// suffix still names the profile, so show its initial in the default color.
+    fn title_badge(
+        &mut self,
+        browser: Browser,
+        title: &str,
+    ) -> Option<(Retained<NSImage>, Identity)> {
+        let name = browser.profile_name(title)?;
+        let images = &mut self.title_images[browser as usize];
+        let index = match images.iter().position(|c| c.source.name == name) {
+            Some(index) => index,
+            None => {
+                if images.len() >= MAX_PROFILES {
+                    images.remove(0);
+                }
+                let source = Arc::new(Profile {
+                    folder: String::new(),
+                    name: name.into(),
+                    color: 0xff4285f4,
+                    picture_file: None,
+                    pixels: None,
+                });
+                images.push(Cached {
+                    image: make_badge(&source),
+                    source,
+                });
+                images.len() - 1
+            }
+        };
+        let cached = &images[index];
+        Some((
+            cached.image.clone(),
+            Identity::Profile(cached.source.clone()),
+        ))
+    }
+    fn mode_badge(&mut self, mode: Mode) -> (Retained<NSImage>, Identity) {
+        let image = self.mode_images[mode as usize].get_or_insert_with(|| make_mode_badge(mode));
+        (image.clone(), Identity::Mode(mode))
+    }
+    pub(super) fn group_key(&self, bundle: &str, title: &str) -> Option<u8> {
+        let browser = Browser::for_bundle(bundle)?;
+        Some(
+            self.catalog(browser)
+                .and_then(|c| c.profile_index_for_title(title))
+                .map_or_else(
+                    || MAX_PROFILES as u8 + browser.mode(title).unwrap_or(Mode::Unknown) as u8,
+                    |index| index as u8,
+                ),
+        )
+    }
+    fn catalog(&self, browser: Browser) -> Option<&Catalog> {
+        self.catalogs.iter().find(|c| c.browser == browser)
+    }
+}
+fn make_mode_badge(mode: Mode) -> Retained<NSImage> {
+    let draw = RcBlock::new(move |_: NSRect| {
+        NSColor::windowBackgroundColor().set();
+        NSBezierPath::bezierPathWithOvalInRect(rect(0.0, 0.0, 12.0, 12.0)).fill();
+        NSColor::colorWithSRGBRed_green_blue_alpha(0.22, 0.25, 0.30, 1.0).set();
+        NSBezierPath::bezierPathWithOvalInRect(rect(0.75, 0.75, 10.5, 10.5)).fill();
+        NSColor::whiteColor().set();
+        let path = NSBezierPath::bezierPath();
+        path.setLineWidth(1.1);
+        path.setLineCapStyle(NSLineCapStyle::Round);
+        match mode {
+            Mode::Incognito => {
+                path.moveToPoint(NSPoint::new(3.1, 8.0));
+                path.lineToPoint(NSPoint::new(4.1, 10.0));
+                path.lineToPoint(NSPoint::new(7.9, 10.0));
+                path.lineToPoint(NSPoint::new(8.9, 8.0));
+                path.closePath();
+                path.fill();
+                NSBezierPath::bezierPathWithRect(rect(2.0, 7.0, 8.0, 1.0)).fill();
+                for x in [2.7, 6.9] {
+                    let lens = NSBezierPath::bezierPathWithOvalInRect(rect(x, 3.2, 2.4, 2.4));
+                    lens.setLineWidth(0.8);
+                    lens.stroke();
+                }
+                NSBezierPath::bezierPathWithRect(rect(5.1, 4.1, 1.8, 0.8)).fill();
+            }
+            Mode::Guest => {
+                NSBezierPath::bezierPathWithOvalInRect(rect(4.25, 6.4, 3.5, 3.5)).fill();
+                NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(
+                    rect(2.5, 2.1, 7.0, 3.6),
+                    1.8,
+                    1.8,
+                )
+                .fill();
+            }
+            Mode::Isolated => {
+                path.moveToPoint(NSPoint::new(3.0, 9.0));
+                for (x, y) in [(6.0, 10.0), (9.0, 9.0), (9.0, 6.0), (6.0, 2.0), (3.0, 6.0)] {
+                    path.lineToPoint(NSPoint::new(x, y));
+                }
+                path.closePath();
+                path.stroke();
+            }
+            // Unidentified windows get no badge, so this is never drawn.
+            Mode::Unknown => {}
+        }
+        objc2::runtime::Bool::YES
+    });
+    NSImage::imageWithSize_flipped_drawingHandler(NSSize::new(12.0, 12.0), false, &draw)
 }
 fn photo(profile: &Profile) -> Option<Retained<NSImage>> {
     let bytes = profile.pixels.as_ref()?;
@@ -171,11 +294,11 @@ fn make_badge(profile: &Profile) -> Retained<NSImage> {
     let local = profile
         .name
         .rsplit_once(" (")
-        .map_or(profile.name.as_ref(), |(_, local)| local);
+        .map_or(profile.name.as_str(), |(_, local)| local);
     let initial = NSString::from_str(
         &local
             .chars()
-            .next()
+            .find(|c| !c.is_whitespace() && !c.is_control())
             .unwrap_or('•')
             .to_uppercase()
             .take(1)
@@ -219,9 +342,18 @@ fn make_badge(profile: &Profile) -> Retained<NSImage> {
 pub(super) fn frame(button: &ActionButton) -> Option<NSRect> {
     let bounds = button.bounds();
     let width = bounds.size.width - button.ivars().reserved_width.get();
-    let image = button
+    let mut image = button
         .cell()?
         .imageRectForBounds(rect(0.0, 0.0, width, bounds.size.height));
+    if image.size.width <= 0.0 || image.size.height <= 0.0 {
+        let side = bounds.size.height.min(width - 2.0).min(24.0);
+        let x = if button.imagePosition() == NSCellImagePosition::ImageOnly {
+            (width - side) / 2.0
+        } else {
+            1.0
+        };
+        image = rect(x, (bounds.size.height - side) / 2.0, side, side);
+    }
     let size = (image.size.width.min(image.size.height) * 0.5).min(12.0);
     if size < 5.0 || width < size + 2.0 {
         return None;
@@ -271,9 +403,11 @@ pub(super) fn apply(state: &Shared, button: &ActionButton, window: &Window) {
         *current = image.cloned();
         NSView::setNeedsDisplay(button, true);
     }
-    let (prefix, profile) = badge
-        .as_ref()
-        .map_or(("", ""), |(_, name)| ("\nChrome profile: ", name.as_ref()));
+    let (prefix, profile) = match badge.as_ref().map(|(_, identity)| identity) {
+        Some(Identity::Profile(profile)) => ("\nChrome profile: ", profile.name.as_str()),
+        Some(Identity::Mode(mode)) => ("\nChrome: ", mode.label()),
+        None => ("", ""),
+    };
     set_tooltip(
         button,
         &[

@@ -60,6 +60,10 @@ class InstallTests(unittest.TestCase):
         backups = list(self.destination.parent.glob(".taskbar-install.*/previous.app"))
         self.assertEqual(len(backups), 1)
         self.assertEqual(self.digest(backups[0]), original)
+        self.install(self.bundle("newest", "guide three"))
+        backups = list(self.destination.parent.glob(".taskbar-install.*/previous.app"))
+        self.assertEqual(len(backups), 1)
+        self.assertEqual(self.digest(backups[0]), self.digest(newer))
 
     def test_tampered_signature_does_not_replace_existing_app(self):
         self.install()

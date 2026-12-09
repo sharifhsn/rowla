@@ -25,8 +25,6 @@ pub struct Config {
     pub app_order: Vec<String>,
     pub app_order_initialized: bool,
     pub start_action: String,
-    pub scroll_down_hides: bool,
-    pub scroll_up_hides: bool,
     pub middle_closes: bool,
     pub show_hidden: bool,
     pub show_badges: bool,
@@ -48,7 +46,6 @@ pub struct Config {
     pub thumbnail_font: f64,
     pub start_scale: f64,
     pub start_font: f64,
-    pub transparency: f64,
     pub max_width: f64,
     pub show_titles: bool,
     pub thumbnail_titles: bool,
@@ -89,8 +86,6 @@ impl Default for Config {
             app_order: vec![],
             app_order_initialized: false,
             start_action: "menu".into(),
-            scroll_down_hides: true,
-            scroll_up_hides: false,
             middle_closes: true,
             show_hidden: true,
             show_badges: true,
@@ -112,7 +107,6 @@ impl Default for Config {
             thumbnail_font: 13.0,
             start_scale: 100.0,
             start_font: 13.0,
-            transparency: 50.0,
             max_width: 200.0,
             show_titles: true,
             thumbnail_titles: false,
@@ -185,9 +179,11 @@ impl Config {
     }
     /// Write a complete, durable temporary file before atomically publishing it.
     pub fn save_to(&self, path: &Path) -> Result<(), String> {
-        let mut normalized = self.clone();
-        normalized.normalize();
-        let bytes = serde_json::to_vec_pretty(&normalized).map_err(|e| e.to_string())?;
+        let bytes = {
+            let mut normalized = self.clone();
+            normalized.normalize();
+            serde_json::to_vec_pretty(&normalized).map_err(|e| e.to_string())?
+        };
         if bytes.len() as u64 > MAX_CONFIG_BYTES {
             return Err("Preferences exceed the 1 MiB size limit".into());
         }
@@ -211,41 +207,35 @@ impl Config {
         result.map_err(|e| e.to_string())
     }
     pub fn normalize(&mut self) {
-        let defaults = Self::default();
-        for (value, fallback) in [
-            (&mut self.scale, defaults.scale),
-            (&mut self.font_size, defaults.font_size),
-            (&mut self.thumbnail_scale, defaults.thumbnail_scale),
-            (&mut self.thumbnail_font, defaults.thumbnail_font),
-            (&mut self.start_scale, defaults.start_scale),
-            (&mut self.start_font, defaults.start_font),
-            (&mut self.transparency, defaults.transparency),
-            (&mut self.max_width, defaults.max_width),
+        for (value, fallback, min, max) in [
+            (&mut self.scale, 100.0, 60.0, 200.0),
+            (&mut self.font_size, 13.0, 9.0, 24.0),
+            (&mut self.thumbnail_scale, 100.0, 50.0, 200.0),
+            (&mut self.thumbnail_font, 13.0, 9.0, 24.0),
+            (&mut self.start_scale, 100.0, 60.0, 160.0),
+            (&mut self.start_font, 13.0, 9.0, 24.0),
+            (&mut self.max_width, 200.0, 60.0, 400.0),
         ] {
-            if !value.is_finite() {
-                *value = fallback;
-            }
+            *value = if value.is_finite() {
+                value.clamp(min, max)
+            } else {
+                fallback
+            };
         }
-        self.scale = self.scale.clamp(60.0, 200.0);
-        self.font_size = self.font_size.clamp(9.0, 24.0);
-        self.thumbnail_scale = self.thumbnail_scale.clamp(50.0, 200.0);
-        self.thumbnail_font = self.thumbnail_font.clamp(9.0, 24.0);
-        self.start_scale = self.start_scale.clamp(60.0, 160.0);
-        self.start_font = self.start_font.clamp(9.0, 24.0);
-        self.transparency = self.transparency.clamp(0.0, 95.0);
-        self.max_width = self.max_width.clamp(60.0, 400.0);
         self.hover_ms = self.hover_ms.min(3000);
         self.pins.truncate(64);
         let mut seen = std::collections::HashSet::new();
         self.app_order.retain(|bundle| {
-            !bundle.is_empty() && bundle.len() <= 512 && seen.insert(bundle.clone())
+            seen.len() < crate::window_order::MAX_APPS
+                && !bundle.is_empty()
+                && bundle.len() <= 512
+                && seen.insert(bundle.clone())
         });
-        self.app_order.truncate(crate::window_order::MAX_APPS);
         self.app_order_initialized |= !self.app_order.is_empty();
         self.recent.truncate(12);
-        self.blacklist.sort();
+        self.blacklist.sort_unstable();
         self.blacklist.dedup();
-        self.hidden_displays.sort();
+        self.hidden_displays.sort_unstable();
         self.hidden_displays.dedup();
         if !["auto", "light", "dark"].contains(&self.theme.as_str()) {
             self.theme = "auto".into();
@@ -331,12 +321,22 @@ mod tests {
         let path = test_path("non-finite");
         let c = Config {
             scale: f64::NAN,
+            font_size: f64::NEG_INFINITY,
+            thumbnail_scale: f64::INFINITY,
+            thumbnail_font: 500.0,
+            start_scale: -500.0,
+            start_font: f64::NAN,
             max_width: f64::INFINITY,
             ..Config::default()
         };
         c.save_to(&path).unwrap();
         let restored = Config::load_from(&path).unwrap();
         assert_eq!(restored.scale, Config::default().scale);
+        assert_eq!(restored.font_size, Config::default().font_size);
+        assert_eq!(restored.thumbnail_scale, Config::default().thumbnail_scale);
+        assert_eq!(restored.thumbnail_font, 24.0);
+        assert_eq!(restored.start_scale, 60.0);
+        assert_eq!(restored.start_font, Config::default().start_font);
         assert_eq!(restored.max_width, Config::default().max_width);
         fs::remove_file(path).unwrap();
     }

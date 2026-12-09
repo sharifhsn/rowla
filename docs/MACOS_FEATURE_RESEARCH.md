@@ -138,7 +138,7 @@ Video, HDR, microphone capture, language models, and touch-specific features hav
 
 The [compatibility checklist](COMPATIBILITY.md#what-older-support-needs) remains necessary.
 The executable and app bundle now declare macOS 15.2.
-CI includes macOS 15 and 26 on Apple Silicon and Intel. Permission-dependent checks still need a desktop device.
+CI covered macOS 15 and 26 on Apple Silicon and Intel through the 0.2 betas. Permission-dependent checks still need a desktop device.
 
 Newer Objective-C classes and selectors need availability checks before use on an older OS.
 New framework dependencies also need suitable link/load behavior.

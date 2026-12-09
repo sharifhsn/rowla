@@ -96,6 +96,7 @@ impl CachedCatalog {
         self.pictures
             .retain(|folder, _| catalog.profiles.iter().any(|p| p.folder == *folder));
         for profile in &mut catalog.profiles {
+            let profile = Arc::make_mut(profile);
             if crate::runtime::stopping() {
                 break;
             }
@@ -173,7 +174,7 @@ mod tests {
     fn image_decode_has_fixed_size_and_rejects_large_or_invalid_sources() {
         let pixels = decode(PNG).unwrap();
         assert_eq!(pixels.len(), AVATAR_SIDE * AVATAR_SIDE * 4);
-        assert!(pixels.chunks_exact(4).all(|p| p[3] == 255));
+        assert!(pixels.as_chunks::<4>().0.iter().all(|p| p[3] == 255));
         assert!(decode(b"not a picture").is_none());
         assert!(decode(&vec![0; MAX_PICTURE_BYTES as usize + 1]).is_none());
         let mut invalid = PNG.to_vec();

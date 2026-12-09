@@ -84,10 +84,13 @@ pub(crate) struct Activity {
 }
 #[cfg(any(target_os = "macos", test))]
 impl Activity {
-    pub(crate) fn observe(&mut self, windows: &[Window]) {
-        let living: HashMap<_, _> = windows.iter().map(|w| (w.id, w.pid)).collect();
-        self.recent
-            .retain(|id, (pid, _)| living.get(id) == Some(pid));
+    pub(crate) fn observe(&mut self, windows: &[Window], alive: &HashSet<u32>) {
+        self.recent.retain(|id, _| alive.contains(id));
+        for w in windows {
+            if self.recent.get(&w.id).is_some_and(|(pid, _)| *pid != w.pid) {
+                self.recent.remove(&w.id);
+            }
+        }
         let focused = windows.iter().find(|w| w.focused);
         if let Some(w) = focused
             && (self.focused != Some(w.id) || !self.recent.contains_key(&w.id))
@@ -117,17 +120,19 @@ fn app_key(w: &Window) -> AppKey<'_> {
 }
 
 #[cfg(any(target_os = "macos", test))]
-pub(crate) fn sort(
+pub(crate) fn sort<K: Ord>(
     order: &mut Vec<u32>,
     windows: &[Window],
     configured: &[String],
     activity: &Activity,
+    badge: impl Fn(&Window) -> K,
 ) {
     let positions: HashMap<_, _> = order.iter().enumerate().map(|(i, id)| (*id, i)).collect();
     let mut tasks: Vec<_> = windows.iter().collect();
     // Discover unconfigured applications in current strip order, retaining their
     // position relative to one another rather than imposing a surprise alphabet.
     tasks.sort_by_key(|w| positions.get(&w.id).copied().unwrap_or(usize::MAX));
+    drop(positions);
     let mut apps: HashMap<_, _> = configured
         .iter()
         .enumerate()
@@ -140,10 +145,10 @@ pub(crate) fn sort(
     tasks.sort_by_cached_key(|w| {
         (
             apps[&app_key(w)],
+            badge(w),
             w.subordinate,
             Reverse(w.focused),
             Reverse(activity.recent.get(&w.id).map(|(_, time)| *time)),
-            positions.get(&w.id).copied().unwrap_or(usize::MAX),
         )
     });
     order.clear();
@@ -153,6 +158,9 @@ pub(crate) fn sort(
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn observe(activity: &mut Activity, windows: &[Window]) {
+        activity.observe(windows, &windows.iter().map(|w| w.id).collect());
+    }
     fn window(id: u32, app: &str, subordinate: bool) -> Window {
         Window {
             id,
@@ -282,13 +290,25 @@ mod tests {
             for w in &mut windows {
                 w.focused = w.id == id;
             }
-            activity.observe(&windows);
+            observe(&mut activity, &windows);
         }
         let mut order = vec![3, 4, 1, 2];
-        sort(&mut order, &windows, &["a".into(), "b".into()], &activity);
+        sort(
+            &mut order,
+            &windows,
+            &["a".into(), "b".into()],
+            &activity,
+            |_| (),
+        );
         assert_eq!(order, [2, 1, 3, 4]);
         let once = order.clone();
-        sort(&mut order, &windows, &["a".into(), "b".into()], &activity);
+        sort(
+            &mut order,
+            &windows,
+            &["a".into(), "b".into()],
+            &activity,
+            |_| (),
+        );
         assert_eq!(order, once);
     }
     #[test]
@@ -300,7 +320,13 @@ mod tests {
             window(4, "c", false),
         ];
         let mut order = vec![4, 3, 2, 1];
-        sort(&mut order, &windows, &["b".into()], &Activity::default());
+        sort(
+            &mut order,
+            &windows,
+            &["b".into()],
+            &Activity::default(),
+            |_| (),
+        );
         assert_eq!(order, [2, 4, 3, 1]);
     }
     #[test]
@@ -308,17 +334,17 @@ mod tests {
         let mut windows = vec![window(1, "a", false), window(2, "a", false)];
         let mut activity = Activity::default();
         windows[0].focused = true;
-        activity.observe(&windows);
-        activity.observe(&windows);
+        observe(&mut activity, &windows);
+        observe(&mut activity, &windows);
         assert_eq!(activity.len(), 1);
         windows[0].focused = false;
         windows[0].pid = 20;
-        activity.observe(&windows);
+        observe(&mut activity, &windows);
         assert_eq!(activity.len(), 0);
         windows[1].focused = true;
-        activity.observe(&windows);
+        observe(&mut activity, &windows);
         windows.clear();
-        activity.observe(&windows);
+        observe(&mut activity, &windows);
         assert_eq!(activity.len(), 0);
     }
     #[test]
@@ -328,9 +354,24 @@ mod tests {
         windows[1].on_space = false;
         let before = windows.clone();
         let mut order = vec![1, 2, 99];
-        sort(&mut order, &windows, &[], &Activity::default());
+        sort(&mut order, &windows, &[], &Activity::default(), |_| ());
         assert_eq!(order, [2, 1]);
         assert_eq!(windows, before);
+    }
+
+    #[test]
+    fn badges_group_with_stable_ties_and_popups_inside_each_group() {
+        let windows: Vec<_> = (1..=7).map(|id| window(id, "a", id == 5)).collect();
+        let mut order = vec![2, 3, 4, 6, 1, 5];
+        let key = |w: &Window| match w.id {
+            1 | 3 | 6 | 7 => 0,
+            2 | 5 => 1,
+            _ => 2,
+        };
+        for _ in 0..20 {
+            sort(&mut order, &windows, &[], &Activity::default(), key);
+            assert_eq!(order, [3, 6, 1, 7, 2, 5, 4]);
+        }
     }
 
     #[test]
@@ -350,14 +391,14 @@ mod tests {
             let configured = vec!["qa.4".into(), "qa.1".into(), "qa.8".into()];
             let initial: Vec<_> = (1..=count).rev().collect();
             let mut activity = Activity::default();
-            activity.observe(&windows);
+            observe(&mut activity, &windows);
             let mut expected = initial.clone();
-            sort(&mut expected, &windows, &configured, &activity);
+            sort(&mut expected, &windows, &configured, &activity, |_| ());
             let mut samples = Vec::new();
             for _ in 0..400 {
                 let mut order = initial.clone();
                 let start = Instant::now();
-                sort(&mut order, &windows, &configured, &activity);
+                sort(&mut order, &windows, &configured, &activity, |_| ());
                 samples.push(start.elapsed().as_secs_f64() * 1_000_000.0);
                 assert_eq!(order, expected);
                 std::hint::black_box(order);

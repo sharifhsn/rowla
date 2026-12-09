@@ -110,7 +110,7 @@ struct StartMenu {
     body: Retained<NSView>,
     query: String,
     purpose: PickerPurpose,
-    choices: Vec<Action>,
+    choices: Vec<Retained<ActionButton>>,
     selected: usize,
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -130,7 +130,7 @@ struct State {
     hover_benchmark: Option<qa::HoverBenchmark>,
     hover_close: Option<hover_close::Service>,
     performance: qa::Performance,
-    config: Config,
+    config: Rc<Config>,
     // Redraws retain this owned snapshot. Worker updates replace it.
     snapshot: Rc<Snapshot>,
     pending_focus: Option<active_feedback::PendingFocus>,
@@ -138,7 +138,7 @@ struct State {
     pending_system_sort: bool,
     received_snapshot: bool,
     bars: Vec<Bar>,
-    icons: HashMap<String, Retained<NSImage>>,
+    icons: HashMap<Box<str>, Retained<NSImage>>,
     profile_badges: chrome_profiles::Service,
     order: Vec<u32>,
     activity: crate::window_order::Activity,
@@ -165,7 +165,7 @@ struct State {
     preview_until: Option<Instant>,
     tx: mpsc::SyncSender<Command>,
     rx: mpsc::Receiver<Snapshot>,
-    apps: Vec<Application>,
+    apps: Rc<Vec<Application>>,
     apps_rx: mpsc::Receiver<Vec<Application>>,
     delegate: Option<NonNull<Delegate>>,
     status: Option<Retained<NSStatusItem>>,
@@ -182,6 +182,9 @@ struct State {
     last_catalog: Instant,
 }
 impl State {
+    fn config_mut(&mut self) -> &mut Config {
+        Rc::make_mut(&mut self.config)
+    }
     fn save_config(&mut self) {
         if self.gui_smoke.is_none()
             && let Err(error) = self.config.save()
@@ -207,37 +210,25 @@ impl State {
         }
         let app = NSApplication::sharedApplication(MainThreadMarker::new().expect("UI thread"));
         if app.isActive() {
-            match &command {
-                Command::Activate(id, false) => {
-                    if let Some(window) = self.snapshot.windows.iter().find(|w| w.id == *id)
-                        && let Some(target) =
-                            NSRunningApplication::runningApplicationWithProcessIdentifier(
-                                window.pid,
-                            )
-                    {
-                        app.yieldActivationToApplication(&target);
-                    }
-                }
-                Command::SelectTab(token) => {
-                    if let Some(window) = self
-                        .snapshot
-                        .windows
-                        .iter()
-                        .find(|w| w.tabs.iter().any(|t| t.id == *token))
-                        && let Some(target) =
-                            NSRunningApplication::runningApplicationWithProcessIdentifier(
-                                window.pid,
-                            )
-                    {
-                        app.yieldActivationToApplication(&target);
-                    }
-                }
+            let window = match &command {
+                Command::Activate(id, false) => self.snapshot.windows.iter().find(|w| w.id == *id),
+                Command::SelectTab(token) => self
+                    .snapshot
+                    .windows
+                    .iter()
+                    .find(|w| w.tabs.iter().any(|t| t.id == *token)),
                 Command::Launch(bundle, _) => {
                     app.yieldActivationToApplicationWithBundleIdentifier(&NSString::from_str(
                         bundle,
                     ));
+                    None
                 }
-                _ => {}
+                _ => None,
+            };
+            if let Some(target) = window
+                .and_then(|w| NSRunningApplication::runningApplicationWithProcessIdentifier(w.pid))
+            {
+                app.yieldActivationToApplication(&target);
             }
         }
         if let Err(error) = self.tx.try_send(command) {
@@ -349,7 +340,7 @@ define_class!(
 
         #[unsafe(method(applicationShouldHandleReopen:hasVisibleWindows:))]
         fn reopen(&self, _app: &NSApplication, _visible: bool) -> bool {
-            show_preferences(&self.ivars().state, 0);
+            build_preferences(&self.ivars().state, 0);
             true
         }
 
@@ -388,7 +379,7 @@ define_class!(
 
         #[unsafe(method(statusAction:))]
         fn status_action(&self, _sender: &AnyObject) {
-            show_preferences(&self.ivars().state, 0);
+            build_preferences(&self.ivars().state, 0);
         }
 
         #[unsafe(method(startSearch:))]
@@ -672,21 +663,20 @@ impl ActionButton {
         let b: Retained<Self> =
             unsafe { msg_send![super(Self::alloc(m).set_ivars(ivars)), initWithFrame: r] };
         b.setTitle(&NSString::from_str(title));
+        let apps = s.borrow().apps.clone();
         let accessible = match &b.ivars().action {
-            Action::Start(_) => "Start".into(),
-            Action::Sort => "Sort windows".into(),
-            Action::ClosePreview => "Close previewed window".into(),
-            Action::Pin(bundle, _) if title.is_empty() => s
-                .borrow()
-                .apps
+            Action::Start(_) => "Start",
+            Action::Sort => "Sort windows",
+            Action::ClosePreview => "Close previewed window",
+            Action::Pin(bundle, _) if title.is_empty() => apps
                 .iter()
                 .find(|app| app.bundle == *bundle)
-                .map(|app| app.name.clone())
-                .unwrap_or_else(|| bundle.clone()),
-            _ if title.is_empty() => "Taskbar action".into(),
-            _ => title.into(),
+                .map(|app| app.name.as_str())
+                .unwrap_or(bundle),
+            _ if title.is_empty() => "Taskbar action",
+            _ => title,
         };
-        b.setAccessibilityLabel(Some(&NSString::from_str(&accessible)));
+        b.setAccessibilityLabel(Some(&NSString::from_str(accessible)));
         if matches!(
             b.ivars().action,
             Action::Window(_) | Action::Pin(..) | Action::Start(_)
@@ -726,6 +716,12 @@ impl ActionButton {
             b.setUsesSingleLineMode(true);
             b.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
         }
+        if matches!(
+            b.ivars().action,
+            Action::Window(_) | Action::Bubble(_) | Action::Tab(..) | Action::RelatedMore(_)
+        ) {
+            drop(add_arrow_tracking(&b));
+        }
         b
     }
 }
@@ -733,21 +729,6 @@ struct BarIvars {
     state: WeakState,
     display: u32,
     tracking: RefCell<Option<Retained<NSTrackingArea>>>,
-}
-impl BarIvars {
-    fn scroll(&self, event: &NSEvent) {
-        let Some(state) = self.state.upgrade() else {
-            return;
-        };
-        let hide = {
-            let state = state.borrow();
-            (event.scrollingDeltaY() < 0.0 && state.config.scroll_down_hides)
-                || (event.scrollingDeltaY() > 0.0 && state.config.scroll_up_hides)
-        };
-        if hide {
-            dispatch(&state, Action::HideBar(self.display, true));
-        }
-    }
 }
 define_class!(
     #[unsafe(super = NSView)]
@@ -800,10 +781,10 @@ define_class!(
             }
         }
 
+        // Scrolling never hides the bar; it only keeps the arrow cursor.
         #[unsafe(method(scrollWheel:))]
-        fn scroll(&self, event: &NSEvent) {
+        fn scroll(&self, _event: &NSEvent) {
             NSCursor::arrowCursor().set();
-            self.ivars().scroll(event);
         }
     }
 );
@@ -861,6 +842,8 @@ define_class!(
             }
         }
 
+        // Horizontal or Shift-scroll pages through overflowing tasks. A plain
+        // vertical scroll does nothing: it must never hide the bar.
         #[unsafe(method(scrollWheel:))]
         fn scroll(&self, event: &NSEvent) {
             if event.scrollingDeltaX() != 0.0
@@ -869,8 +852,6 @@ define_class!(
                 unsafe {
                     let _: () = msg_send![super(self), scrollWheel: event];
                 }
-            } else {
-                self.ivars().scroll(event);
             }
             NSCursor::arrowCursor().set();
         }
@@ -890,10 +871,13 @@ impl TaskScrollView {
 fn update_arrow_tracking(view: &NSView, tracking: &RefCell<Option<Retained<NSTrackingArea>>>) {
     // InVisibleRect follows clipping and size changes automatically. Keep the
     // view's one area instead of replacing it whenever AppKit updates tracking.
-    if tracking.borrow().is_some() {
-        return;
+    if tracking.borrow().is_none() {
+        let area = add_arrow_tracking(view);
+        *tracking.borrow_mut() = Some(area);
     }
-    // SAFETY: both native owners implement mouseEntered: and mouseMoved:.
+}
+fn add_arrow_tracking(view: &NSView) -> Retained<NSTrackingArea> {
+    // SAFETY: these views implement mouseEntered: and mouseMoved:.
     // ActiveAlways keeps recovery working in this nonactivating panel; AppKit
     // does not deliver cursorUpdate: for ActiveAlways tracking areas.
     let area = unsafe {
@@ -909,7 +893,7 @@ fn update_arrow_tracking(view: &NSView, tracking: &RefCell<Option<Retained<NSTra
         )
     };
     view.addTrackingArea(&area);
-    *tracking.borrow_mut() = Some(area);
+    area
 }
 fn contains(r: NSRect, p: NSPoint) -> bool {
     p.x >= r.origin.x
@@ -1000,7 +984,7 @@ define_class!(
         fn changed(&self, sender: &NSControl) {
             if let Some(state) = self.ivars().state.upgrade() {
                 let mut state = state.borrow_mut();
-                number_setting(&mut state.config, &self.ivars().key, sender.doubleValue());
+                number_setting(state.config_mut(), &self.ivars().key, sender.doubleValue());
                 state.save_config();
                 state.dirty = true;
             }
@@ -1180,8 +1164,8 @@ fn apply_snapshot(s: &mut State, snapshot: Snapshot) -> bool {
     if changed {
         s.hidden_now.clear();
     }
-    s.activity.observe(&snapshot.windows);
     let alive: HashSet<u32> = snapshot.windows.iter().map(|w| w.id).collect();
+    s.activity.observe(&snapshot.windows, &alive);
     let (hover_invalid, preview_invalid) = preview_lifecycle::invalid_targets(
         s.hover.map(|h| h.0),
         s.preview_id,
@@ -1265,7 +1249,7 @@ fn tick_inner(state: &Shared) {
             s.dirty = true;
         }
         if let Ok(apps) = s.apps_rx.try_recv() {
-            s.apps = apps;
+            s.apps = Rc::new(apps);
             s.catalog_busy = false;
             if let Some(m) = s.start.as_mut() {
                 m.query = "\0".into();
@@ -1307,7 +1291,7 @@ fn tick_inner(state: &Shared) {
         update_hover(state);
     }
     prefetch_preview(state);
-    update_start_search(state);
+    search_start(state);
     if gui_smoke_tick(state) {
         return;
     }
@@ -1374,62 +1358,6 @@ fn gui_smoke_tick(state: &Shared) -> bool {
     }
     false
 }
-// Only these preferences cross native callbacks during a bar redraw. Unknown
-// settings, application history and picker settings stay in their owning Config.
-struct BarSettings {
-    pins: Vec<crate::config::Pin>,
-    blacklist: Vec<String>,
-    hidden_displays: Vec<u32>,
-    theme: String,
-    show_tabs: bool,
-    compact_related_windows: bool,
-    show_hidden: bool,
-    discord_hidden: bool,
-    all_displays: bool,
-    group_by_app: bool,
-    main_only: bool,
-    show_sort: bool,
-    show_start: bool,
-    show_titles: bool,
-    center: bool,
-    indicate_minimized: bool,
-    indicate_hidden: bool,
-    show_all_spaces: bool,
-    resize_overlap: bool,
-    scale: f64,
-    font_size: f64,
-    transparency: f64,
-    max_width: f64,
-}
-impl From<&Config> for BarSettings {
-    fn from(c: &Config) -> Self {
-        Self {
-            pins: c.pins.clone(),
-            blacklist: c.blacklist.clone(),
-            hidden_displays: c.hidden_displays.clone(),
-            theme: c.theme.clone(),
-            show_tabs: c.show_tabs,
-            compact_related_windows: c.compact_related_windows,
-            show_hidden: c.show_hidden,
-            discord_hidden: c.discord_hidden,
-            all_displays: c.all_displays,
-            group_by_app: c.group_by_app,
-            main_only: c.main_only,
-            show_sort: c.show_sort,
-            show_start: c.show_start,
-            show_titles: c.show_titles,
-            center: c.center,
-            indicate_minimized: c.indicate_minimized,
-            indicate_hidden: c.indicate_hidden,
-            show_all_spaces: c.show_all_spaces,
-            resize_overlap: c.resize_overlap,
-            scale: c.scale,
-            font_size: c.font_size,
-            transparency: c.transparency,
-            max_width: c.max_width,
-        }
-    }
-}
 fn render(state: &Shared) {
     let render_started = Instant::now();
     render_with_frames(state, screens(), render_started);
@@ -1450,7 +1378,7 @@ fn render_with_frames(state: &Shared, frames: Vec<(u32, NSRect)>, render_started
                     "Rowla",
                     false,
                 );
-                p.setOpaque(false);
+                p.setOpaque(true);
                 p.setHasShadow(false);
                 p.setAcceptsMouseMovedEvents(true);
                 let root = BarView::new(state, *d, rect(0.0, 0.0, f.size.width, h));
@@ -1503,7 +1431,7 @@ fn render_with_frames(state: &Shared, frames: Vec<(u32, NSRect)>, render_started
     let (c, snapshot, positions, focused_id) = {
         let s = state.borrow();
         (
-            BarSettings::from(&s.config),
+            s.config.clone(),
             s.snapshot.clone(),
             s.order
                 .iter()
@@ -1530,17 +1458,15 @@ fn render_with_frames(state: &Shared, frames: Vec<(u32, NSRect)>, render_started
                 && !(c.discord_hidden && w.bundle == "com.hnc.Discord" && w.hidden)
         })
         .collect();
-    eligible.sort_by_cached_key(|w| positions.get(&w.id).copied().unwrap_or(usize::MAX));
+    eligible.sort_by_key(|w| positions.get(&w.id).copied().unwrap_or(usize::MAX));
     let main_id = frames.first().map(|s| s.0).unwrap_or(0);
     let top = frames
         .first()
         .map(|s| s.1.origin.y + s.1.size.height)
         .unwrap_or(982.0);
-    let background = if c.theme == "light" || (c.theme == "auto" && !system_dark()) {
-        NSColor::colorWithSRGBRed_green_blue_alpha(0.92, 0.93, 0.95, 1.0 - c.transparency / 100.0)
-    } else {
-        NSColor::colorWithSRGBRed_green_blue_alpha(0.12, 0.13, 0.16, 1.0 - c.transparency / 100.0)
-    };
+    // The bar is opaque: the system window background follows the panel's
+    // light or dark appearance, so the desktop never shows through.
+    let background = NSColor::windowBackgroundColor();
     let count = state.borrow().bars.len();
     for i in 0..count {
         let (d, f, p, root, task_root, scroll, mut old) = {
@@ -1593,7 +1519,7 @@ fn render_with_frames(state: &Shared, frames: Vec<(u32, NSRect)>, render_started
                 let next = apps.len();
                 apps.entry(w.bundle.as_str()).or_insert(next);
             }
-            tasks.sort_by_cached_key(|w| apps[w.bundle.as_str()]);
+            tasks.sort_by_key(|w| apps[w.bundle.as_str()]);
         }
         let mut groups = if c.compact_related_windows {
             crate::related_windows::groups(&tasks)
@@ -1769,7 +1695,6 @@ fn render_with_frames(state: &Shared, frames: Vec<(u32, NSRect)>, render_started
                     std::borrow::Cow::Owned(format!("{prefix}{left}{title}{right}"))
                 }
             };
-            let new = !old.contains_key(&Action::Window(w.id));
             let b = reuse_button(
                 state,
                 &mut old,
@@ -1800,23 +1725,6 @@ fn render_with_frames(state: &Shared, frames: Vec<(u32, NSRect)>, render_started
             let alpha = if w.minimized || w.hidden { 0.65 } else { 1.0 };
             if b.alphaValue() != alpha {
                 b.setAlphaValue(alpha);
-            }
-            if new {
-                let tracking = unsafe {
-                    NSTrackingArea::initWithRect_options_owner_userInfo(
-                        NSTrackingArea::alloc(),
-                        rect(0.0, 0.0, tw, h),
-                        NSTrackingAreaOptions::MouseEnteredAndExited
-                            | NSTrackingAreaOptions::MouseMoved
-                            | NSTrackingAreaOptions::ActiveAlways
-                            | NSTrackingAreaOptions::InVisibleRect,
-                        Some(&b),
-                        None,
-                    )
-                };
-                {
-                    b.addTrackingArea(&tracking);
-                }
             }
             set_badge(state, &b, &w.bundle);
             task_children.push(as_view(&b));
@@ -1861,7 +1769,7 @@ fn render_with_frames(state: &Shared, frames: Vec<(u32, NSRect)>, render_started
     let mut s = state.borrow_mut();
     if s.start.is_none() {
         open_apps.extend(c.pins.iter().map(|p| p.bundle.as_str()));
-        s.icons.retain(|k, _| open_apps.contains(k.as_str()));
+        s.icons.retain(|k, _| open_apps.contains(k.as_ref()));
     }
     s.performance.render.record(render_started.elapsed());
 }
@@ -2029,7 +1937,7 @@ fn dispatch(state: &Shared, a: Action) {
             if state.borrow_mut().updater.check() {
                 state.borrow_mut().error = "Checking for updates with Sparkle…".into();
             }
-            show_preferences(state, 7);
+            build_preferences(state, 7);
         }
         Action::ClosePreview => {
             if let Some(id) = preview_id {
@@ -2102,7 +2010,7 @@ fn dispatch(state: &Shared, a: Action) {
         Action::Pin(b, a) => {
             state.borrow().command(Command::Launch(b.clone(), a));
             let mut s = state.borrow_mut();
-            s.config.remember(&b);
+            s.config_mut().remember(&b);
             s.save_config();
             if let Some(m) = s.start.take() {
                 m.panel.close();
@@ -2115,10 +2023,10 @@ fn dispatch(state: &Shared, a: Action) {
                     "launchOrActivateApp".into(),
                 ));
             } else {
-                show_start(state, d);
+                build_start(state, d);
             }
         }
-        Action::Preferences(p) => show_preferences(state, p),
+        Action::Preferences(p) => build_preferences(state, p),
         Action::Minimize(id) => {
             state.borrow().command(Command::Minimize(id));
         }
@@ -2137,7 +2045,7 @@ fn dispatch(state: &Shared, a: Action) {
         Action::Keep(b) => {
             let mut s = state.borrow_mut();
             if !s.config.pins.iter().any(|p| p.bundle == b) && s.config.pins.len() < 64 {
-                s.config.pins.push(Pin {
+                s.config_mut().pins.push(Pin {
                     bundle: b,
                     action: "launchOrActivateApp".into(),
                 });
@@ -2147,14 +2055,14 @@ fn dispatch(state: &Shared, a: Action) {
         }
         Action::Unpin(b) => {
             let mut s = state.borrow_mut();
-            s.config.pins.retain(|p| p.bundle != b);
+            s.config_mut().pins.retain(|p| p.bundle != b);
             s.save_config();
             s.dirty = true;
         }
         Action::Blacklist(b) => {
             let mut s = state.borrow_mut();
             if !s.config.blacklist.contains(&b) {
-                s.config.blacklist.push(b);
+                s.config_mut().blacklist.push(b);
             }
             s.save_config();
             s.dirty = true;
@@ -2167,20 +2075,20 @@ fn dispatch(state: &Shared, a: Action) {
             }
             drop(s);
             if picker {
-                show_preferences(state, 4);
+                build_preferences(state, 4);
             }
         }
         Action::RemoveBlacklist(b) => {
             let mut s = state.borrow_mut();
-            s.config.blacklist.retain(|p| p != &b);
+            s.config_mut().blacklist.retain(|p| p != &b);
             s.save_config();
             s.dirty = true;
             drop(s);
-            show_preferences(state, 4);
+            build_preferences(state, 4);
         }
         Action::PinBehavior(b, a) => {
             let mut s = state.borrow_mut();
-            if let Some(p) = s.config.pins.iter_mut().find(|p| p.bundle == b) {
+            if let Some(p) = s.config_mut().pins.iter_mut().find(|p| p.bundle == b) {
                 p.action = a;
             }
             s.save_config();
@@ -2191,7 +2099,7 @@ fn dispatch(state: &Shared, a: Action) {
                 s.hidden_now.insert(d);
             } else {
                 if !s.config.hidden_displays.contains(&d) {
-                    s.config.hidden_displays.push(d);
+                    s.config_mut().hidden_displays.push(d);
                 }
                 s.save_config();
             }
@@ -2200,21 +2108,21 @@ fn dispatch(state: &Shared, a: Action) {
         Action::ShowBars => {
             let mut s = state.borrow_mut();
             s.hidden_now.clear();
-            s.config.hidden_displays.clear();
+            s.config_mut().hidden_displays.clear();
             s.save_config();
             s.dirty = true;
         }
         Action::HideBars => {
             let mut s = state.borrow_mut();
-            s.config.hidden_displays = screens().iter().map(|(id, _)| *id).collect();
+            s.config_mut().hidden_displays = screens().iter().map(|(id, _)| *id).collect();
             // Keep a restoration control even if the user previously hid the icon.
-            s.config.show_menubar = true;
+            s.config_mut().show_menubar = true;
             s.save_config();
             s.dirty = true;
         }
         Action::Toggle(k) => {
             let mut s = state.borrow_mut();
-            if let Some(v) = bool_setting(&mut s.config, &k) {
+            if let Some(v) = bool_setting(s.config_mut(), &k) {
                 *v = !*v;
             }
             if k == "fully_hide_dock" {
@@ -2230,33 +2138,33 @@ fn dispatch(state: &Shared, a: Action) {
             let page = s.preferences.as_ref().map(|p| p.page);
             drop(s);
             if let Some(p) = page {
-                show_preferences(state, p);
+                build_preferences(state, p);
             }
         }
         Action::Cycle(k) => {
             let mut s = state.borrow_mut();
             if k == "theme" {
-                s.config.theme = match s.config.theme.as_str() {
+                s.config_mut().theme = match s.config.theme.as_str() {
                     "auto" => "light",
                     "light" => "dark",
                     _ => "auto",
                 }
                 .into();
             } else if k == "start_action" {
-                s.config.start_action = if s.config.start_action == "menu" {
+                s.config_mut().start_action = if s.config.start_action == "menu" {
                     "spotlight"
                 } else {
                     "menu"
                 }
                 .into();
             } else if k == "capture_mode" {
-                s.config.capture_mode = match s.config.capture_mode {
+                s.config_mut().capture_mode = match s.config.capture_mode {
                     crate::config::CaptureMode::Stream => crate::config::CaptureMode::Snapshot,
                     crate::config::CaptureMode::Snapshot => crate::config::CaptureMode::Stream,
                 };
                 crate::capture::cancel_pending();
             } else if k == "update_policy" {
-                s.config.update_policy = match s.config.update_policy.as_str() {
+                s.config_mut().update_policy = match s.config.update_policy.as_str() {
                     "manual" => "check",
                     "check" => "automatic",
                     _ => "manual",
@@ -2268,7 +2176,7 @@ fn dispatch(state: &Shared, a: Action) {
             let page = s.preferences.as_ref().map(|p| p.page);
             drop(s);
             if let Some(p) = page {
-                show_preferences(state, p);
+                build_preferences(state, p);
             }
         }
         Action::Accessibility => {
@@ -2285,18 +2193,17 @@ fn dispatch(state: &Shared, a: Action) {
         }
         Action::Reset => {
             let mut s = state.borrow_mut();
-            let login = s.config.start_at_login;
-            let policy = s.config.update_policy.clone();
-            let crash = s.config.local_crash_reports;
-            s.config = Config::default();
-            s.config.start_at_login = login;
-            s.config.update_policy = policy;
-            s.config.local_crash_reports = crash;
+            s.config = Rc::new(Config {
+                start_at_login: s.config.start_at_login,
+                update_policy: s.config.update_policy.clone(),
+                local_crash_reports: s.config.local_crash_reports,
+                ..Config::default()
+            });
             let _ = s.tx.try_send(Command::Dock(s.config.fully_hide_dock));
             s.save_config();
             s.dirty = true;
             drop(s);
-            show_preferences(state, 0);
+            build_preferences(state, 0);
         }
         Action::Diagnostics => write_diagnostics(state),
         Action::Help => {
@@ -2486,8 +2393,8 @@ fn reorder(state: &Shared, a: &Action, x: f64, window: isize) -> bool {
                 s.config.pins.iter().position(|p| &p.bundle == from),
                 s.config.pins.iter().position(|p| p.bundle == to),
             ) {
-                let p = s.config.pins.remove(a);
-                s.config.pins.insert(b, p);
+                let p = s.config_mut().pins.remove(a);
+                s.config_mut().pins.insert(b, p);
                 s.save_config();
                 s.dirty = true;
                 return true;
@@ -2918,8 +2825,6 @@ fn bool_setting<'a>(c: &'a mut Config, k: &str) -> Option<&'a mut bool> {
         "start_at_login" => &mut c.start_at_login,
         "show_start" => &mut c.show_start,
         "show_sort" => &mut c.show_sort,
-        "scroll_down_hides" => &mut c.scroll_down_hides,
-        "scroll_up_hides" => &mut c.scroll_up_hides,
         "middle_closes" => &mut c.middle_closes,
         "show_hidden" => &mut c.show_hidden,
         "show_badges" => &mut c.show_badges,
@@ -2956,15 +2861,11 @@ fn number_setting(c: &mut Config, k: &str, v: f64) {
         "thumbnail_font" => c.thumbnail_font = v,
         "start_scale" => c.start_scale = v,
         "start_font" => c.start_font = v,
-        "transparency" => c.transparency = v,
         "max_width" => c.max_width = v,
         "hover_ms" => c.hover_ms = v as u64,
         _ => (),
     };
     c.normalize();
-}
-fn show_preferences(state: &Shared, page: usize) {
-    build_preferences(state, page);
 }
 fn refresh_permission_labels(state: &Shared) {
     let s = state.borrow();
@@ -3003,12 +2904,6 @@ fn refresh_permission_labels(state: &Shared) {
         button.setTitle(&title);
         button.setAccessibilityLabel(Some(&title));
     }
-}
-fn show_start(state: &Shared, display: u32) {
-    build_start(state, display);
-}
-fn update_start_search(state: &Shared) {
-    search_start(state);
 }
 fn write_diagnostics(state: &Shared) {
     let s = state.borrow();
@@ -3092,9 +2987,7 @@ fn build_preferences(state: &Shared, page: usize) {
                 rect(8.0 + i as f64 * 73.0, 646.0, 71.0, 28.0),
             );
             b.setFont(Some(&NSFont::systemFontOfSize(12.0)));
-            {
-                root.addSubview(&b);
-            }
+            root.addSubview(&b);
         }
         let scroll =
             NSScrollView::initWithFrame(NSScrollView::alloc(m), rect(16.0, 16.0, 788.0, 615.0));
@@ -3102,9 +2995,7 @@ fn build_preferences(state: &Shared, page: usize) {
         scroll.setDrawsBackground(false);
         let body = NSView::initWithFrame(NSView::alloc(m), rect(0.0, 0.0, 766.0, 615.0));
         scroll.setDocumentView(Some(&body));
-        {
-            root.addSubview(&scroll);
-        }
+        root.addSubview(&scroll);
         state.borrow_mut().preferences = Some(Preferences {
             panel: p,
             body,
@@ -3114,7 +3005,7 @@ fn build_preferences(state: &Shared, page: usize) {
     }
     let (body, panel, mut c) = {
         let mut s = state.borrow_mut();
-        let c = s.config.clone();
+        let c = s.config.as_ref().clone();
         let p = s.preferences.as_mut().unwrap();
         p.page = page;
         p.targets.clear();
@@ -3122,13 +3013,11 @@ fn build_preferences(state: &Shared, page: usize) {
     };
     clear(&body);
     set_theme(&panel, &c.theme);
-    let controls = match page {
-        0 => vec![
+    let controls: &[(&str, &str)] = match page {
+        0 => &[
             ("start_at_login", "Start at Login"),
             ("show_start", "Show Start button"),
             ("show_sort", "Show Sort button"),
-            ("scroll_down_hides", "Scrolling down hides for now"),
-            ("scroll_up_hides", "Scrolling up hides for now"),
             ("middle_closes", "Middle-click closes window"),
             ("show_hidden", "Show hidden windows"),
             ("show_badges", "Show app notification badges"),
@@ -3152,7 +3041,7 @@ fn build_preferences(state: &Shared, page: usize) {
             ),
             ("main_only", "Show taskbar on main display only"),
         ],
-        1 => vec![
+        1 => &[
             ("center", "Center tasks and buttons"),
             ("show_titles", "Show window titles in tasks"),
             ("thumbnail_titles", "Show thumbnail window titles"),
@@ -3165,12 +3054,12 @@ fn build_preferences(state: &Shared, page: usize) {
                 "Indicate hidden windows with (parentheses)",
             ),
         ],
-        2 => vec![("show_menubar", "Show menubar icon")],
-        3 => vec![
+        2 => &[("show_menubar", "Show menubar icon")],
+        3 => &[
             ("thumbnails", "Show window thumbnail previews"),
             ("thumbnail_titles", "Show thumbnail window titles"),
         ],
-        5 => vec![
+        5 => &[
             ("resize_overlap", "Resize windows overlapping Taskbar"),
             ("fully_hide_dock", "Fully hide Dock while running"),
             ("discord_hidden", "Do not show hidden Discord windows"),
@@ -3179,8 +3068,8 @@ fn build_preferences(state: &Shared, page: usize) {
                 "Reset order on Space/fullscreen changes",
             ),
         ],
-        7 => vec![("local_crash_reports", "Keep crash reports locally")],
-        _ => vec![],
+        7 => &[("local_crash_reports", "Keep crash reports locally")],
+        _ => &[],
     };
     let heading = [
         "Taskbar",
@@ -3205,15 +3094,13 @@ fn build_preferences(state: &Shared, page: usize) {
     body.setFrameSize(NSSize::new(body.frame().size.width, content_height));
     let mut y = content_height - 35.0;
     let t = label(heading, rect(8.0, y, 730.0, 28.0), 22.0);
-    {
-        body.addSubview(&t);
-    }
+    body.addSubview(&t);
     y -= 42.0;
     if page == 10 {
         sort_order::build_editor(state, &body, &c, y);
         body.scrollPoint(NSPoint::new(0.0, content_height));
     }
-    for (key, title) in controls {
+    for &(key, title) in controls {
         let value = bool_setting(&mut c, key).is_some_and(|v| *v);
         let b = ActionButton::new(
             state,
@@ -3223,9 +3110,7 @@ fn build_preferences(state: &Shared, page: usize) {
         );
         b.setButtonType(NSButtonType::Switch);
         b.setState(if value { 1 } else { 0 });
-        {
-            body.addSubview(&b);
-        }
+        body.addSubview(&b);
         y -= 34.0;
     }
     if page == 2 {
@@ -3289,8 +3174,8 @@ fn build_preferences(state: &Shared, page: usize) {
         );
         body.addSubview(&shortcuts);
     }
-    let values = match page {
-        1 => vec![
+    let values: &[(&str, &str, f64, f64, f64)] = match page {
+        1 => &[
             ("scale", "Taskbar size (%)", c.scale, 60.0, 200.0),
             ("font_size", "Task font (pt)", c.font_size, 9.0, 24.0),
             (
@@ -3315,13 +3200,6 @@ fn build_preferences(state: &Shared, page: usize) {
                 160.0,
             ),
             ("start_font", "Start font (pt)", c.start_font, 9.0, 24.0),
-            (
-                "transparency",
-                "Transparency (%)",
-                c.transparency,
-                0.0,
-                95.0,
-            ),
             ("max_width", "Max task width (pt)", c.max_width, 60.0, 400.0),
             (
                 "hover_ms",
@@ -3331,24 +3209,22 @@ fn build_preferences(state: &Shared, page: usize) {
                 3000.0,
             ),
         ],
-        3 => vec![(
+        3 => &[(
             "hover_ms",
             "Hover delay (ms)",
             c.hover_ms as f64,
             0.0,
             3000.0,
         )],
-        _ => vec![],
+        _ => &[],
     };
-    for (key, title, value, min, max) in values {
+    for &(key, title, value, min, max) in values {
         let t = label(
             &format!("{title}: {value:.0}"),
             rect(8.0, y, 300.0, 24.0),
             13.0,
         );
-        {
-            body.addSubview(&t);
-        }
+        body.addSubview(&t);
         let slider = NSSlider::initWithFrame(NSSlider::alloc(m), rect(320.0, y, 380.0, 24.0));
         slider.setMinValue(min);
         slider.setMaxValue(max);
@@ -3402,9 +3278,7 @@ fn build_preferences(state: &Shared, page: usize) {
             &format!("{k}: {v} (click to change)"),
             rect(8.0, y, 450.0, 28.0),
         );
-        {
-            body.addSubview(&b);
-        }
+        body.addSubview(&b);
         y -= 40.0;
     }
     if page == 4 {
@@ -3421,9 +3295,7 @@ fn build_preferences(state: &Shared, page: usize) {
             rect(8.0, y, 730.0, 30.0),
             13.0,
         );
-        {
-            body.addSubview(&t);
-        }
+        body.addSubview(&t);
         y -= 40.0;
         for b in &c.blacklist {
             let button = ActionButton::new(
@@ -3432,9 +3304,7 @@ fn build_preferences(state: &Shared, page: usize) {
                 &format!("Remove: {b}"),
                 rect(8.0, y, 700.0, 28.0),
             );
-            {
-                body.addSubview(&button);
-            }
+            body.addSubview(&button);
             y -= 34.0;
         }
     }
@@ -3464,9 +3334,7 @@ fn build_preferences(state: &Shared, page: usize) {
             ),
         ] {
             let b = ActionButton::new(state, a, &t, rect(8.0, y, 700.0, 32.0));
-            {
-                body.addSubview(&b);
-            }
+            body.addSubview(&b);
             y -= 42.0;
         }
         let t = label(
@@ -3474,9 +3342,7 @@ fn build_preferences(state: &Shared, page: usize) {
             rect(8.0, y - 72.0, 730.0, 84.0),
             13.0,
         );
-        {
-            body.addSubview(&t);
-        }
+        body.addSubview(&t);
         y -= 90.0;
     }
     if page == 7 {
@@ -3485,9 +3351,7 @@ fn build_preferences(state: &Shared, page: usize) {
             rect(8.0, y - 30.0, 730.0, 60.0),
             13.0,
         );
-        {
-            body.addSubview(&t);
-        }
+        body.addSubview(&t);
         let check = ActionButton::new(
             state,
             Action::CheckUpdates,
@@ -3503,9 +3367,7 @@ fn build_preferences(state: &Shared, page: usize) {
             "Reset preferences (retains login and policies)",
             rect(8.0, y, 520.0, 32.0),
         );
-        {
-            body.addSubview(&b);
-        }
+        body.addSubview(&b);
     }
     if page == 9 {
         let t = label(
@@ -3516,9 +3378,7 @@ fn build_preferences(state: &Shared, page: usize) {
             rect(8.0, y - 90.0, 730.0, 120.0),
             13.0,
         );
-        {
-            body.addSubview(&t);
-        }
+        body.addSubview(&t);
         y -= 140.0;
         let b = ActionButton::new(
             state,
@@ -3526,18 +3386,13 @@ fn build_preferences(state: &Shared, page: usize) {
             "Save diagnostics",
             rect(8.0, y, 240.0, 32.0),
         );
-        {
-            body.addSubview(&b);
-        }
+        body.addSubview(&b);
     }
     let error = state.borrow().error.clone();
     if !error.is_empty() {
         let t = label(&error, rect(8.0, 5.0, 730.0, 50.0), 11.0);
-        {
-            body.addSubview(&t);
-        }
+        body.addSubview(&t);
     }
-    let _ = y;
     body.scrollPoint(NSPoint::new(0.0, content_height));
     if state.borrow().gui_smoke.is_none() {
         panel.makeKeyAndOrderFront(None);
@@ -3597,18 +3452,14 @@ fn build_start(state: &Shared, d: u32) {
         search.setAction(Some(sel!(startSearch:)));
         search.setDelegate(Some(ProtocolObject::from_ref(state.borrow().delegate())));
     }
-    {
-        root.addSubview(&search);
-    }
+    root.addSubview(&search);
     let scroll =
         NSScrollView::initWithFrame(NSScrollView::alloc(m), rect(8.0, 8.0, w - 16.0, h - 58.0));
     scroll.setHasVerticalScroller(true);
     scroll.setDrawsBackground(false);
     let body = NSView::initWithFrame(NSView::alloc(m), rect(0.0, 0.0, w - 32.0, h - 58.0));
     scroll.setDocumentView(Some(&body));
-    {
-        root.addSubview(&scroll);
-    }
+    root.addSubview(&scroll);
     if state.borrow().gui_smoke.is_none() {
         p.makeKeyAndOrderFront(None);
     }
@@ -3647,59 +3498,57 @@ fn refresh_catalog(state: &Shared) {
     });
 }
 fn search_start(state: &Shared) {
-    enum Row {
+    enum Row<'a> {
         Heading(&'static str),
-        App(Application),
+        App(&'a Application),
     }
-    let values = {
-        let s = state.borrow();
-        let Some(m) = &s.start else { return };
+    let (q, body, purpose, apps, config) = {
+        let mut s = state.borrow_mut();
+        let Some(m) = &mut s.start else { return };
         let text = m.search.stringValue();
         if native_text_matches(&text, &[&m.query]) {
             return;
         }
-        let q = text.to_string();
-        let mut rows = vec![];
-        if q.is_empty() && m.purpose == PickerPurpose::Launch {
-            rows.push(Row::Heading("Pinned"));
-            for pin in &s.config.pins {
-                if let Some(a) = s.apps.iter().find(|a| a.bundle == pin.bundle) {
-                    rows.push(Row::App(a.clone()));
-                }
-            }
-            rows.push(Row::Heading("Recently Used"));
-            for bundle in &s.config.recent {
-                if let Some(a) = s.apps.iter().find(|a| a.bundle == *bundle) {
-                    rows.push(Row::App(a.clone()));
-                }
-            }
-            rows.push(Row::Heading("All Applications"));
-        }
-        let query = q.to_lowercase();
-        for a in &s.apps {
-            if m.purpose == PickerPurpose::AppOrder && s.config.app_order.contains(&a.bundle) {
-                continue;
-            }
-            if query.is_empty() || a.name.to_lowercase().contains(&query) {
-                rows.push(Row::App(a.clone()));
-            }
-        }
+        m.choices.clear();
         (
-            q,
+            text.to_string(),
             m.body.clone(),
-            rows,
-            s.config.start_scale,
-            s.config.start_font,
             m.purpose,
+            s.apps.clone(),
+            s.config.clone(),
         )
     };
-    let (q, body, rows, scale, font, purpose) = values;
+    let mut rows = vec![];
+    if q.is_empty() && purpose == PickerPurpose::Launch {
+        rows.push(Row::Heading("Pinned"));
+        for pin in &config.pins {
+            if let Some(a) = apps.iter().find(|a| a.bundle == pin.bundle) {
+                rows.push(Row::App(a));
+            }
+        }
+        rows.push(Row::Heading("Recently Used"));
+        for bundle in &config.recent {
+            if let Some(a) = apps.iter().find(|a| a.bundle == *bundle) {
+                rows.push(Row::App(a));
+            }
+        }
+        rows.push(Row::Heading("All Applications"));
+    }
+    let query = q.to_lowercase();
+    for a in apps.iter() {
+        if purpose == PickerPurpose::AppOrder && config.app_order.contains(&a.bundle) {
+            continue;
+        }
+        if query.is_empty() || a.name.to_lowercase().contains(&query) {
+            rows.push(Row::App(a));
+        }
+    }
     clear(&body);
-    let rowh = 32.0 * scale / 100.0;
+    let rowh = 32.0 * config.start_scale / 100.0;
     let ch = (rows.len() as f64 * rowh + 12.0).max(480.0);
     let width = body.frame().size.width;
     body.setFrameSize(NSSize::new(width, ch));
-    let row_font = NSFont::systemFontOfSize(font);
+    let row_font = NSFont::systemFontOfSize(config.start_font);
     let mut y = ch - rowh;
     let mut choices = Vec::with_capacity(rows.len());
     for row in rows {
@@ -3719,22 +3568,22 @@ fn search_start(state: &Shared) {
                 );
                 b.setFont(Some(&row_font));
                 b.ivars().start_index.set(Some(choices.len()));
-                choices.push(b.ivars().action.clone());
                 b.setAlignment(NSTextAlignment::Left);
                 if let Some(i) = icon(state, &a.bundle, &a.path) {
                     b.setImage(Some(&i));
                     b.setImagePosition(NSCellImagePosition::ImageLeft);
                 }
-                {
-                    body.addSubview(&b);
-                }
+                body.addSubview(&b);
+                choices.push(b);
             }
             Row::Heading(name) => {
-                let t = label(name, rect(8.0, y + 4.0, width - 16.0, rowh - 8.0), font);
-                t.setFont(Some(&NSFont::boldSystemFontOfSize(font)));
-                {
-                    body.addSubview(&t);
-                }
+                let t = label(
+                    name,
+                    rect(8.0, y + 4.0, width - 16.0, rowh - 8.0),
+                    config.start_font,
+                );
+                t.setFont(Some(&NSFont::boldSystemFontOfSize(config.start_font)));
+                body.addSubview(&t);
             }
         }
         y -= rowh;
@@ -3752,33 +3601,32 @@ fn activate_start_selection(state: &Shared) {
         .borrow()
         .start
         .as_ref()
-        .and_then(|m| m.choices.get(m.selected).cloned());
+        .and_then(|m| m.choices.get(m.selected))
+        .map(|b| b.ivars().action.clone());
     if let Some(action) = choice {
         dispatch(state, action);
     }
 }
 fn move_start_selection(state: &Shared, direction: isize) {
     search_start(state);
-    let (body, selected) = {
+    let (body, previous, selected) = {
         let mut s = state.borrow_mut();
         let Some(m) = s.start.as_mut() else { return };
         if m.choices.is_empty() {
             return;
         }
+        let previous = m.choices.get(m.selected).cloned();
         m.selected = m
             .selected
             .saturating_add_signed(direction)
             .min(m.choices.len() - 1);
-        (m.body.clone(), m.selected)
+        (m.body.clone(), previous, m.choices[m.selected].clone())
     };
-    for view in body.subviews() {
-        if let Some(b) = view.downcast_ref::<ActionButton>() {
-            NSView::setNeedsDisplay(b, true);
-            if b.ivars().start_index.get() == Some(selected) {
-                body.scrollRectToVisible(b.frame());
-            }
-        }
+    if let Some(previous) = previous {
+        NSView::setNeedsDisplay(&previous, true);
     }
+    NSView::setNeedsDisplay(&selected, true);
+    body.scrollRectToVisible(selected.frame());
 }
 pub fn run() -> Result<(), String> {
     run_mode(None, None, None)
@@ -3851,7 +3699,7 @@ fn run_mode(
             total,
             last: Instant::now(),
         }),
-        config,
+        config: Rc::new(config),
         snapshot: Rc::default(),
         pending_focus: None,
         pending_tab: None,
@@ -3885,7 +3733,7 @@ fn run_mode(
         preview_until: None,
         tx,
         rx,
-        apps: vec![],
+        apps: Rc::default(),
         apps_rx,
         delegate: None,
         status: None,

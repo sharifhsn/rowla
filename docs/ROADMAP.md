@@ -1,7 +1,7 @@
 # Rowla priorities
 
 This roadmap gives contribution priorities. It does not promise release dates.
-The current beta supports Apple Silicon and macOS 15.2+. Intel builds pass CI, but the public download and manual device coverage remain limited.
+The current beta supports Apple Silicon and macOS 15.2+. Intel builds are untested since the 0.2 betas, and the public download and manual device coverage remain limited.
 
 ## Near-term priorities
 
