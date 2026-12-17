@@ -1,5 +1,6 @@
 //! Pointer-scoped Command-W/Q. No key contents, history, timers or capture work.
 use super::*;
+use crate::chrome_profiles::Browser;
 use objc2_core_foundation::{
     CFMachPort, CFRetained, CFRunLoop, CFRunLoopSource, kCFRunLoopCommonModes,
 };
@@ -241,7 +242,10 @@ pub(super) fn action_at(s: &State, point: NSPoint, frontmost: isize, key: i64) -
                         .windows
                         .iter()
                         .find(|w| w.id == id)
-                        .is_some_and(|w| w.tabs.iter().any(|t| t.id == index))
+                        .is_some_and(|w| {
+                            w.tabs.iter().any(|t| t.id == index)
+                                || (key == Q_KEY && Browser::for_bundle(&w.bundle).is_some())
+                        })
                 {
                     Some(Action::CloseTab(id, index))
                 } else {
@@ -252,17 +256,29 @@ pub(super) fn action_at(s: &State, point: NSPoint, frontmost: isize, key: i64) -
     match key {
         W_KEY => Some(close),
         Q_KEY => {
-            let id = match close {
-                Action::Close(id) | Action::CloseTab(id, _) => id,
+            let (id, tab) = match close {
+                Action::Close(id) => (id, None),
+                Action::CloseTab(id, token) => (id, Some(token)),
                 _ => return None,
             };
-            s.snapshot
-                .windows
-                .iter()
-                .find(|w| w.id == id && w.pid > 0)
-                .map(|w| Action::QuitApp(w.pid))
+            let w = s.snapshot.windows.iter().find(|w| w.id == id)?;
+            if Browser::for_bundle(&w.bundle).is_some() {
+                // Claim the shortcut even if validation subsequently fails.
+                // Passing it through could quit the frontmost application.
+                Some(Action::CloseChromeProfile(id, tab))
+            } else {
+                (w.pid > 0).then_some(Action::QuitApp(w.pid))
+            }
         }
         _ => None,
+    }
+}
+
+pub(super) fn quit_hint(w: &Window) -> &'static str {
+    if Browser::for_bundle(&w.bundle).is_some() {
+        "⌘Q closes windows in this profile."
+    } else {
+        "⌘Q quits its application."
     }
 }
 

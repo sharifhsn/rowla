@@ -17,6 +17,12 @@ fn read(path: &Path, max: u64) -> Option<Vec<u8>> {
     file.take(max + 1).read_to_end(&mut bytes).ok()?;
     (bytes.len() as u64 <= max).then_some(bytes)
 }
+pub(crate) fn read_catalog(browser: Browser) -> Option<Catalog> {
+    let root = PathBuf::from(std::env::var_os("HOME")?)
+        .join("Library/Application Support/Google")
+        .join(browser.directory());
+    parse(browser, &read(&root.join("Local State"), MAX_STATE_BYTES)?)
+}
 pub(crate) fn decode(bytes: &[u8]) -> Option<Arc<[u8]>> {
     // Chrome stores GAIA pictures as PNG. Reject large source dimensions before
     // native decoding, and keep only a fixed-size bitmap after that decode.

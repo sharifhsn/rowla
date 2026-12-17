@@ -416,7 +416,8 @@ pub(super) fn apply(state: &Shared, button: &ActionButton, window: &Window) {
             &window.title,
             prefix,
             profile,
-            "\n⌘W closes this window. ⌘Q quits its application.",
+            "\n⌘W closes this window. ",
+            hover_close::quit_hint(window),
         ],
     );
 }

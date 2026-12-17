@@ -68,7 +68,7 @@ struct TabElement {
     owner: Owned,
     seen: Instant,
 }
-static NEXT_TAB_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+static NEXT_CONTROL_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 static CF_LIVE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 static CF_PEAK: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 fn owned(p: Ref) -> Owned {
@@ -243,6 +243,7 @@ pub enum Command {
     Fullscreen(u32),
     Hide(i32),
     Quit(i32),
+    CloseChromeProfile(crate::chrome_profiles::quit::Request),
     Resize(u32, f64),
     Dock(bool),
     Launch(String, String),
@@ -421,7 +422,7 @@ fn native_tab_info(
             let Some(element) = (unsafe { Owned::from_borrowed(tab) }) else {
                 break;
             };
-            let id = NEXT_TAB_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let id = NEXT_CONTROL_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             cache.insert(
                 id,
                 TabElement {
@@ -716,6 +717,7 @@ fn execute(
                 Ok(())
             }
         }
+        Command::CloseChromeProfile(_) => Err("Profile close requires the window worker".into()),
         Command::Probe(_) | Command::Stop => Ok(()),
     };
     result.map(|()| None)

@@ -277,6 +277,7 @@ pub(crate) fn parse(browser: Browser, bytes: &[u8]) -> Option<Catalog> {
 
 #[cfg(target_os = "macos")]
 pub(crate) mod native;
+pub(crate) mod quit;
 
 #[cfg(test)]
 mod tests {

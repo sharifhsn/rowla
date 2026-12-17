@@ -754,6 +754,29 @@ fn check_chrome_profiles(state: &Shared) -> serde_json::Value {
         "icon_only_scaled_bounds":narrow,"scaled_panel_height":scaled_height,"disabled_clears_images":disabled})
 }
 
+// Exercise the same hit test with synthetic Chrome metadata. Never dispatch.
+fn chrome_hover_quit(
+    state: &Shared,
+    id: u32,
+    tab: Option<u64>,
+    point: NSPoint,
+    panel: isize,
+) -> bool {
+    let mut s = state.borrow_mut();
+    let Some(index) = s.snapshot.windows.iter().position(|w| w.id == id) else {
+        return false;
+    };
+    let original = std::mem::replace(
+        &mut Rc::make_mut(&mut s.snapshot).windows[index].bundle,
+        "com.google.Chrome".into(),
+    );
+    let quit = hover_close::action_at(&s, point, panel, 12);
+    let close = hover_close::action_at(&s, point, panel, 13);
+    Rc::make_mut(&mut s.snapshot).windows[index].bundle = original;
+    quit == Some(Action::CloseChromeProfile(id, tab))
+        && close == Some(tab.map_or(Action::Close(id), |t| Action::CloseTab(id, t)))
+}
+
 fn check_related_windows(state: &Shared) -> serde_json::Value {
     let saved = {
         let s = state.borrow();
@@ -958,6 +981,13 @@ fn check_related_windows(state: &Shared) -> serde_json::Value {
                 && hover_close::action_at(&s, point, -1, 12).is_none()
         })
     };
+    let chrome_hover = chrome_hover_quit(
+        state,
+        1,
+        Some(102),
+        panel.convertPointToScreen(point),
+        panel.windowNumber(),
+    );
     panel.orderOut(None);
     tab.mouseDown(&mouse_event(&panel, NSEventType::LeftMouseDown, point));
     tab.mouseUp(&mouse_event(&panel, NSEventType::LeftMouseUp, point));
@@ -985,7 +1015,7 @@ fn check_related_windows(state: &Shared) -> serde_json::Value {
         s.pending_tab = None;
     }
     render(state);
-    serde_json::json!({"passed":compact&&hit_checks.iter().all(|v|*v)&&close_target&&instant&&reused&&scan_stability&&narrow&&screenshot&&tab_hit&&tab_close&&hover_quit&&tab_feedback&&pending_stable&&native_screenshot,"compact":compact,"hit_checks":hit_checks,"hover_close_specific":close_target,"hover_quit_application":hover_quit,"instant_feedback":instant,"controls_reused":reused,"incomplete_scan_stability":scan_stability,"narrow_overflow":narrow,"native_tab_hit":tab_hit,"native_tab_close":tab_close,"native_tab_feedback":tab_feedback,"pending_feedback_stable":pending_stable,"synthetic_screenshot":native_screenshot})
+    serde_json::json!({"passed":compact&&hit_checks.iter().all(|v|*v)&&close_target&&instant&&reused&&scan_stability&&narrow&&screenshot&&tab_hit&&tab_close&&hover_quit&&chrome_hover&&tab_feedback&&pending_stable&&native_screenshot,"compact":compact,"hit_checks":hit_checks,"hover_close_specific":close_target,"hover_quit_application":hover_quit,"chrome_hover":chrome_hover,"instant_feedback":instant,"controls_reused":reused,"incomplete_scan_stability":scan_stability,"narrow_overflow":narrow,"native_tab_hit":tab_hit,"native_tab_close":tab_close,"native_tab_feedback":tab_feedback,"pending_feedback_stable":pending_stable,"synthetic_screenshot":native_screenshot})
 }
 
 fn check_system_features(state: &Shared) -> serde_json::Value {
@@ -2189,14 +2219,11 @@ fn check_minimized_preview(state: &Shared) -> serde_json::Value {
     };
     let cached_minimized_close = command_w_closes(cached_close_target, 63);
     let cached_minimized_quit = {
-        let s = state.borrow();
-        let frame = s.preview.as_ref().unwrap().panel.frame();
-        hover_close::action_at(
-            &s,
-            NSPoint::new(frame.origin.x + 5.0, frame.origin.y + 5.0),
-            panel_number,
-            12,
-        ) == Some(Action::QuitApp(1063))
+        let frame = state.borrow().preview.as_ref().unwrap().panel.frame();
+        let point = NSPoint::new(frame.origin.x + 5.0, frame.origin.y + 5.0);
+        let target = hover_close::action_at(&state.borrow(), point, panel_number, 12);
+        target == Some(Action::QuitApp(1063))
+            && chrome_hover_quit(state, 63, None, point, panel_number)
     };
     hide_preview(state);
     state.borrow_mut().preview_cache.retain(|id| id != 63);
@@ -2225,14 +2252,13 @@ fn check_minimized_preview(state: &Shared) -> serde_json::Value {
         let button = &bar.buttons[&Action::Window(63)];
         bar.panel.orderFrontRegardless();
         let p = button.convertPoint_toView(NSPoint::new(5.0, 5.0), None);
-        let target = hover_close::action_at(
-            &s,
-            bar.panel.convertPointToScreen(p),
-            bar.panel.windowNumber(),
-            12,
-        );
-        bar.panel.orderOut(None);
-        target == Some(Action::QuitApp(1063))
+        let point = bar.panel.convertPointToScreen(p);
+        let number = bar.panel.windowNumber();
+        let target = hover_close::action_at(&s, point, number, 12);
+        drop(s);
+        let chrome = chrome_hover_quit(state, 63, None, point, number);
+        state.borrow().bars[0].panel.orderOut(None);
+        target == Some(Action::QuitApp(1063)) && chrome
     };
     hide_preview(state);
     let (retained_after_restore, closed_released) = {

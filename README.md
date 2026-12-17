@@ -25,7 +25,7 @@ Built for people who keep many windows open and want a predictable place to find
 | **Sort**, beside Start | Restores your configured app order. Recent main windows come before popups within each app. |
 | **Hover preview** | Shows a cached thumbnail immediately. A fresh capture needs time. |
 | **Hover ⌘W** or the small **×** | Closes that window, including minimized windows. The app can ask you to save changes. |
-| **Hover ⌘Q** | Quits the application that owns the hovered window, bubble, or thumbnail. |
+| **Hover ⌘Q** | Closes windows in the hovered Chrome profile. For other apps, quits the application. |
 | **Related-window bubbles** | Shows related utility windows and native tabs as small controls on their main tile. Tab changes preserve the tile position. |
 | **Chrome profile badges** | Adds a small local profile photo or initial to matched Chrome window icons. |
 | **Pinned apps** | Shows launch icons when the app has no discovered window. |

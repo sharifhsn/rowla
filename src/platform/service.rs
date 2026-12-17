@@ -702,9 +702,23 @@ impl Service {
                     && !app.meta.hidden;
                 app.seen.insert(id);
                 if self.elements.len() < 4096 || self.elements.contains_key(&id) {
+                    // SAFETY: the worker owns both AX references during comparison.
+                    let control_id = app
+                        .windows
+                        .get(&id)
+                        .filter(|_| {
+                            self.elements
+                                .get(&id)
+                                .is_some_and(|old| unsafe { CFEqual(old.0, el.0) })
+                        })
+                        .map_or_else(
+                            || NEXT_CONTROL_ID.fetch_add(1, Ordering::Relaxed),
+                            |w| w.control_id,
+                        );
                     app.windows.insert(
                         id,
                         Window {
+                            control_id,
                             id,
                             pid,
                             bundle: app.meta.bundle.clone(),
@@ -1004,6 +1018,14 @@ fn advance_activation(service: &mut Service, pending: &mut Option<Activation>) {
     }
     service.queue.notify_all();
 }
+mod profile_quit;
+enum Slow {
+    Control(Command),
+    Catalog(
+        crate::chrome_profiles::Browser,
+        std::sync::mpsc::SyncSender<Option<crate::chrome_profiles::Catalog>>,
+    ),
+}
 fn worker_core(
     rx: Receiver<Command>,
     tx: std::sync::mpsc::SyncSender<Snapshot>,
@@ -1013,6 +1035,7 @@ fn worker_core(
     service.fixture_pid = fixture;
     let mut next_publish = Instant::now();
     let mut activation: Option<Activation> = None;
+    let mut profile_close: Option<profile_quit::Job> = None;
     let mut deferred_closes: HashMap<DeferredClose, (Instant, Instant)> = HashMap::new();
     // Opening a cold app and Dock changes can involve LaunchServices waits.
     // Their bounded queue never holds up the window-control actor.
@@ -1023,6 +1046,13 @@ fn worker_core(
             if crate::runtime::stopping() {
                 break;
             }
+            let command = match command {
+                Slow::Control(command) => command,
+                Slow::Catalog(browser, tx) => {
+                    let _ = tx.try_send(crate::chrome_profiles::native::read_catalog(browser));
+                    continue;
+                }
+            };
             let result = autoreleasepool(|_| {
                 ipc_budget::run(Duration::from_secs(4), || {
                     execute(command, &HashMap::new(), &HashMap::new())
@@ -1047,11 +1077,18 @@ fn worker_core(
             Ok(command @ (Command::Launch(..) | Command::Dock(_))) => {
                 if matches!(command, Command::Launch(..)) {
                     activation = None;
+                    profile_close = None;
                     deferred_closes.retain(|target, _| matches!(target, DeferredClose::Window(_)));
                 }
-                if slow_tx.try_send(command).is_err() {
+                if slow_tx.try_send(Slow::Control(command)).is_err() {
                     service.control_error =
                         Some("Application launch queue is busy; try again shortly".into());
+                }
+            }
+            Ok(Command::CloseChromeProfile(request)) => {
+                if profile_close.is_none() && deferred_closes.is_empty() {
+                    activation = None;
+                    profile_close = profile_quit::Job::start(&service, request, &slow_tx);
                 }
             }
             Ok(Command::Close(id)) if deferred_closes.contains_key(&DeferredClose::Window(id)) => {}
@@ -1061,6 +1098,7 @@ fn worker_core(
                 // Every other user control cancels recovery of an older target.
                 if !matches!(command, Command::Resize(..)) {
                     activation = None;
+                    profile_close = None;
                     deferred_closes.retain(|target, _| matches!(target, DeferredClose::Window(_)));
                 }
                 let requested = match command {
@@ -1146,6 +1184,18 @@ fn worker_core(
             deferred_closes.retain(|target, _| matches!(target, DeferredClose::Window(_)));
         }
         autoreleasepool(|_| advance_activation(&mut service, &mut activation));
+        if let Some(job) = &mut profile_close {
+            let (keep, status) = autoreleasepool(|_| {
+                ipc_budget::run(Duration::from_millis(100), || job.advance(&mut service))
+            });
+            if keep.is_none() || status.error.is_some() || status.exhausted {
+                service.control_error =
+                    Some("Could not verify or close Chrome profile windows".into());
+                profile_close = None;
+            } else if keep == Some(false) {
+                profile_close = None;
+            }
+        }
         // Wait for native restore completion without blocking other controls.
         if let Some((id, (_, deadline))) = deferred_closes
             .iter()
