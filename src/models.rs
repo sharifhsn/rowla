@@ -4,6 +4,9 @@ use std::collections::HashMap;
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Window {
     pub id: u32,
+    /// Worker-local identity, renewed if a window number is reused.
+    #[serde(skip)]
+    pub control_id: u64,
     pub pid: i32,
     pub bundle: String,
     pub app: String,

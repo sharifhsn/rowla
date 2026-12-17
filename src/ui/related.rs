@@ -73,8 +73,10 @@ pub(super) fn render_bubbles(
                     Action::Bubble(w.id),
                     abbreviation(&w.title),
                     format!(
-                        "{} — {}\nClick to show this window. ⌘W closes it. ⌘Q quits its application.",
-                        w.app, w.title
+                        "{} — {}\nClick to show this window. ⌘W closes it. {}",
+                        w.app,
+                        w.title,
+                        hover_close::quit_hint(w)
                     ),
                     focused == Some(w.id),
                 ),
@@ -82,10 +84,11 @@ pub(super) fn render_bubbles(
                     Action::Tab(group.main.id, t.id),
                     (i + 1).to_string(),
                     format!(
-                        "{} — Tab {}: {}\nClick to select this tab. ⌘W closes it. ⌘Q quits its application.",
+                        "{} — Tab {}: {}\nClick to select this tab. ⌘W closes it. {}",
                         group.main.app,
                         i + 1,
-                        t.title
+                        t.title,
+                        hover_close::quit_hint(group.main)
                     ),
                     selected(&state.borrow(), group.main.id, t.id, t.selected),
                 ),

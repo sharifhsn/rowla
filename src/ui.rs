@@ -63,6 +63,7 @@ enum Action {
     Fullscreen(u32),
     HideApp(i32),
     QuitApp(i32),
+    CloseChromeProfile(u32, Option<u64>),
     Keep(String),
     Unpin(String),
     Blacklist(String),
@@ -2038,6 +2039,16 @@ fn dispatch(state: &Shared, a: Action) {
         }
         Action::HideApp(pid) => {
             state.borrow().command(Command::Hide(pid));
+        }
+        Action::CloseChromeProfile(id, tab) => {
+            let mut s = state.borrow_mut();
+            if let Some(request) =
+                crate::chrome_profiles::quit::Request::capture(&s.snapshot, id, tab)
+            {
+                s.command(Command::CloseChromeProfile(request));
+            } else {
+                s.error = "Cannot verify the Chrome window".into();
+            }
         }
         Action::QuitApp(pid) => {
             state.borrow().command(Command::Quit(pid));

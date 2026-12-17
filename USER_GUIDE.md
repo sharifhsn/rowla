@@ -41,7 +41,7 @@ Keep Gatekeeper and SIP enabled.
 - Click a bubble to show its window or select its tab. Use the count bubble to open the full list.
 - Press **⌘W** over a bubble to close its specific window or tab.
 - Press **⌘W** with the pointer over a window button or thumbnail to close that window. This also works with minimized windows.
-- Press **⌘Q** over a window button, bubble, or thumbnail to quit its application.
+- Press **⌘Q** over a window button, bubble, or thumbnail to quit its application. In Chrome, this closes windows in the hovered profile.
 - Select the small **×** on a thumbnail to close its window.
 - Use the **Sort** button immediately after Start to apply your preferred application order.
 - Use Preferences → Sort to change the application order. Matching Chrome badges stay together. Each group has recent main windows, then popups.
@@ -55,6 +55,8 @@ Compact bubbles are on by default. Disable **Preferences → Taskbar → Show re
 Independent main windows retain separate tiles. Rowla groups a utility window only when its owner is clear.
 Native tabs use the application's Accessibility tab controls. This includes AppKit tab groups used by applications such as Ghostty.
 An inactive native tab exposes its name; its image becomes available after selection. Browser document tabs need application-specific support.
+
+Hover **⌘Q** checks Chrome’s local profile data even when badges are off. It includes hidden and minimized windows. Private or unidentified windows stay open. Rowla requests a normal Chrome quit only after confirming the process has no windows left. **Quit Application** in the menu still quits the whole app.
 
 Chrome window icons show a small profile photo at the top right. A profile-color ring and tooltip help identify the profile.
 The badge uses Chrome's local profile metadata and cached photo. A missing photo uses a colored initial.
